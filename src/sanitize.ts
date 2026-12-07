@@ -37,6 +37,11 @@ export function knownSource(value: unknown): KnownSource | undefined {
 	return typeof value === "string" && (SOURCES as readonly string[]).includes(value) ? (value as KnownSource) : undefined;
 }
 
+/** A provider identifier is data, not a claim that this ttt supports it. Keep malformed values out of prompts. */
+export function sourceId(value: unknown): string | undefined {
+	return typeof value === "string" && /^[a-z][a-z0-9_-]{0,63}$/.test(value) ? value : undefined;
+}
+
 export function safeDate(value: unknown): string | undefined {
 	return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
 }

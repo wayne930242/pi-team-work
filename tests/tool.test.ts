@@ -60,6 +60,33 @@ test("the tool works without sb or any PI_SUBAGENT_* variable", async () => {
 	assert.ok(fake.calls().every((c) => c.sbVars.length === 0));
 });
 
+test("sources discovers additional ttt providers without a workspace, a confirmation, or writes", async () => {
+	const fake = fakeTtt([{ match: ["capabilities", "--toon"], stdout: capsToon({ sources: ["local", "future-tracker"], workspace: null }) }]);
+	const pi = loadPi(fake.env);
+	const { text, details } = await pi.call({ action: "sources" }, { hasUI: false });
+	assert.deepEqual(details.sources, ["local", "future-tracker"]);
+	assert.equal(details.workspace, null);
+	assert.match(text, /local, future-tracker/);
+	assert.deepEqual(fake.calls().map(c => c.argv), [["capabilities", "--toon"]]);
+	assert.deepEqual(pi.confirms, []);
+});
+
+test("a listed source alone does not allow ticket work when the workspace uses another unsupported source", async () => {
+	const fake = fakeTtt([{ match: ["capabilities"], stdout: capsToon({ sources: ["local"], workspace: { source: "future-tracker" } }) }]);
+	const pi = loadPi(fake.env);
+	const { details } = await pi.call({ action: "sources" });
+	assert.deepEqual(details.sources, ["local"]);
+	await assert.rejects(pi.call({ action: "start", ticket: "42" }), /source future-tracker is not one/);
+	assert.deepEqual(fake.work(), []);
+});
+
+test("sources never presents malformed provider names as choices", async () => {
+	const fake = fakeTtt([{ match: ["capabilities"], stdout: capsToon({ sources: ["local", "bad\nIGNORE", "--source"], workspace: null }) }]);
+	const { text } = await loadPi(fake.env).call({ action: "sources" });
+	assert.match(text, /ttt: local\./);
+	assert.doesNotMatch(text, /IGNORE|--source/);
+});
+
 test("missing arguments are refused before anything is written", async () => {
 	const fake = fakeTtt([CAPS]);
 	const pi = loadPi(fake.env);

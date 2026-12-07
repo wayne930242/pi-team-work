@@ -6,6 +6,7 @@
  */
 
 import { describeHandoff, describeTicket, type Handoff, readTicket, type TicketInfo } from "../ticket.ts";
+import { knownSource, sourceId } from "../sanitize.ts";
 import { TeamWorkRefusal, type Ttt } from "../ttt.ts";
 import { type ActionResult, tail } from "./types.ts";
 
@@ -32,7 +33,7 @@ export function todoSeed(ticket: TicketInfo, handoff: Handoff | undefined, works
 	const description = ticket.description.trim();
 	const scope = description.length > DESCRIPTION_LIMIT ? `${description.slice(0, DESCRIPTION_LIMIT)}…` : description;
 	return {
-		metadata: { ticket: ticket.id, ...(source && ["linear", "trello", "github", "gitlab", "local"].includes(source) ? { ticketSource: source } : {}) },
+		metadata: { ticket: ticket.id, ...(sourceId(source) && (knownSource(source) || source === workspaceSource) ? { ticketSource: source } : {}) },
 		subject: `${ticket.id}: ${ticket.title}`,
 		description: [ticket.url, scope || "(the ticket has no description)"].filter(Boolean).join("\n\n"),
 		anchor: ANCHOR_PLACEHOLDER,

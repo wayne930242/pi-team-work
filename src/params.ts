@@ -4,7 +4,7 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 
 export const TICKET_ACTIONS = ["start", "handoff", "declare", "pickup", "close"] as const;
-export const PROJECT_ACTIONS = ["setup", "decline", "forget", "labels"] as const;
+export const PROJECT_ACTIONS = ["sources", "setup", "decline", "forget", "labels"] as const;
 export const SOURCES = ["github", "gitlab", "linear", "trello", "local"] as const;
 export const LABEL_OPS = ["list", "create", "edit", "bind"] as const;
 export const BIND_ROLES = ["in-progress", "in-review", "canceled"] as const;
@@ -23,7 +23,7 @@ const SetupLabel = Type.Object({
 
 export const Params = Type.Object({
 	action: StringEnum([...TICKET_ACTIONS, ...PROJECT_ACTIONS], {
-		description: "Ticket: start, handoff, declare, pickup, close. Project: setup, decline, forget, labels.",
+		description: "Ticket: start, handoff, declare, pickup, close. Project: sources (read-only discovery), setup, decline, forget, labels.",
 	}),
 	ticket: Type.Optional(Type.String({ description: "start, handoff, declare, pickup, close: the ticket: KEY-42, 42, owner/repo#42, or its issue URL." })),
 	order: Type.Optional(

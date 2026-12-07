@@ -20,14 +20,16 @@ import { Params, type TeamWorkParams } from "./params.ts";
 import { overrideName, resolveProject, sessionEnv } from "./project.ts";
 import { createPathsCache } from "./paths.ts";
 import { registerPrompt } from "./prompt.ts";
-import { type Capabilities, checkCapabilities, createTtt, REQUIRED_TTT, type Runner, spawnRunner, TeamWorkRefusal, type Ttt } from "./ttt.ts";
+import { sourceId } from "./sanitize.ts";
+import { type Capabilities, checkCapabilities, createTtt, readCapabilities, REQUIRED_TTT, type Runner, spawnRunner, TeamWorkRefusal, type Ttt } from "./ttt.ts";
 
 export type { TeamWorkParams } from "./params.ts";
 
 export const TOOL_NAME = "team_work";
 
 export const DESCRIPTION = [
-	`Work a tracker ticket (GitHub, GitLab, Linear, Trello, or a local board) through ttt (team-toon-tack >= ${REQUIRED_TTT}), run in the current ttt workspace.`,
+	`Work a tracker ticket through ttt (team-toon-tack >= ${REQUIRED_TTT}), run in the current ttt workspace. The installed ttt, not this extension's setup choices, determines which sources ticket actions support.`,
+	"action=sources is read-only and needs no workspace: list the installed ttt's sources and features, plus the configured source when present. Additional sources need setup through ttt itself; this action adds no provider implementation or credentials.",
 	"action=start reads the ticket at its source with its latest handoff, then claims it with `ttt claim` (order and project put the claim in a work order); it returns a todo seed for you to add with your todo tool, passing its metadata unchanged to todo create, and a refused claim is reported, never retried.",
 	"action=handoff has ttt build and verify a handoff comment (head = origin/<branch>, reviewed head and test runs on that head or its ancestors, PR, order), shows it to the user, and posts it only when the user confirms; without a UI it returns the preview and posts nothing. Include the worker's functional risk declaration at the final head when the project uses risk. Pass only evidence you ran: verified commits, test runs, review verdicts, blockers, and one next step.",
 	"action=declare previews the worker's new risk declaration and posts only after confirmation. Re-declare at each new head, including review fixes; if review widened the feature, report the wider scope.",
@@ -105,6 +107,19 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 
 				let result: ActionResult;
 				switch (params.action) {
+					case "sources": {
+						const caps = await readCapabilities(createTtt(runner, env, ctx.cwd, signal));
+						const sources = caps.sources.filter((source) => sourceId(source) !== undefined);
+						result = {
+							text: [
+								`Sources advertised by the installed ttt: ${sources.join(", ") || "none"}.`,
+								`Workspace source: ${sourceId(caps.workspace?.source) ?? "none or unreadable"}.`,
+								"The setup dialog handles github, gitlab, linear, trello, and local. Configure other advertised sources through ttt's own setup instructions; ticket actions validate the configured workspace against ttt capabilities.",
+							].join("\n"),
+							details: { action: "sources", ...caps },
+						};
+						break;
+					}
 					case "setup":
 						result = await setup(params, {
 							...project,
@@ -132,7 +147,7 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 						break;
 					default:
 						throw new TeamWorkRefusal(
-							`Unknown action ${String((params as { action: unknown }).action)}: use start, handoff, declare, pickup, close, setup, decline, forget, or labels.`,
+							`Unknown action ${String((params as { action: unknown }).action)}: use start, handoff, declare, pickup, close, sources, setup, decline, forget, or labels.`,
 						);
 				}
 				return { content: [{ type: "text", text: result.text }], details: result.details };

@@ -1,6 +1,6 @@
 ---
 name: team-work
-description: Use when starting, handing off, picking up, or closing a tracker ticket (a GitHub or GitLab issue, a Linear or Trello card, a local ttt board ticket) that another session or machine may continue, when the user asks to leave a ticket ready for someone else or to resume work from one, or when a project's ticket tracking is undecided or needs setting up or its labels changed.
+description: Use when starting, handing off, picking up, or closing a tracker ticket through ttt that another session or machine may continue, when the user asks to leave a ticket ready for someone else or resume one, or when discovering supported trackers, setting a project up, or changing its labels.
 ---
 
 # Team Work
@@ -21,6 +21,8 @@ It needs ttt 3.18.0 or later; every action checks first and refuses on an older 
 The usual order: `pickup` (when there is a handoff), `start`, work, then `handoff` or `close`.
 
 ## Setting a project up
+
+Call `team_work action=sources` before choosing a tracker. It reads the installed ttt's source list and machine features without needing a workspace; only ttt determines provider support. The setup dialog below handles github, gitlab, linear, trello, and local. For another advertised source, follow that installed ttt's own setup instructions instead, including personal setup of a shared project; do not substitute a GitHub/GitLab setup or guess its flags. Once configured, ticket actions validate its source through ttt capabilities. A source ID in the status line identifies the config, not verified provider availability.
 
 The prompt carries one `ttt:` status line. `ttt: undecided` means nobody chose yet; the setup instruction then tells you to ask the user once.
 

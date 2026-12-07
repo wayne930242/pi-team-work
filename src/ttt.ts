@@ -164,12 +164,8 @@ export function createTtt(runner: Runner, env: NodeJS.ProcessEnv, cwd: string, s
 	};
 }
 
-/**
- * Checks the installed ttt and the workspace: the version, the features the
- * actions use, and a configured source this ttt knows. Refuses naming the
- * required version and the upgrade command.
- */
-export async function checkCapabilities(ttt: Ttt): Promise<Capabilities> {
+/** Reads the installed ttt's version, features, and sources without requiring a workspace. */
+export async function readCapabilities(ttt: Ttt): Promise<Capabilities> {
 	const result = await ttt.run(["capabilities", "--toon"]);
 	const caps = result.code === 0 ? parseCapabilities(result.stdout) : undefined;
 	if (!caps) {
@@ -186,6 +182,12 @@ export async function checkCapabilities(ttt: Ttt): Promise<Capabilities> {
 		const lacking = missing.length > 0 ? ` (it lacks ${missing.join(", ")})` : "";
 		throw new TeamWorkRefusal(`ttt ${caps.ttt} is too old for team_work${lacking}: it needs ttt >= ${REQUIRED_TTT}. Upgrade with \`${UPGRADE}\`.`);
 	}
+	return caps;
+}
+
+/** Ticket actions additionally require a workspace whose source the installed ttt supports. */
+export async function checkCapabilities(ttt: Ttt): Promise<Capabilities> {
+	const caps = await readCapabilities(ttt);
 	if (!caps.workspace) {
 		throw new TeamWorkRefusal(
 			`No ttt workspace at ${ttt.cwd}: run \`ttt init\` there first (without a terminal: \`ttt init --source <type> -y\` with its flags, see \`ttt init --help\`).`,

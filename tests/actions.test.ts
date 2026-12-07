@@ -41,9 +41,16 @@ test("start binds the todo to the tracker named by ttt", async () => {
 	assert.deepEqual((details.todoSeed as { metadata: unknown }).metadata, { ticket: "SKALD-42", ticketSource: "github" });
 });
 
-test("start omits ticketSource for an unrecognized tracker", async () => {
+test("start retains a new tracker supported by the installed ttt", async () => {
 	const caps = { ...CAPS, stdout: capsToon({ sources: ["custom"], workspace: { source: "custom" } }) };
 	const fake = fakeTtt([caps, { match: ["show"], stdout: showToon() }, { match: ["claim"], stdout: "Claimed" }]);
+	const { details } = await loadPi(fake.env).call({ action: "start", ticket: "42" });
+	assert.deepEqual((details.todoSeed as { metadata: unknown }).metadata, { ticket: "SKALD-42", ticketSource: "custom" });
+});
+
+test("start does not carry an unadvertised provider from the ticket's ref", async () => {
+	const shown = encode({ ticket: { id: "SKALD-42", title: "x", status: "Open", ref: { provider: "custom" } }, comments: [], handoffs: [] });
+	const fake = fakeTtt([CAPS, { match: ["show"], stdout: shown }, { match: ["claim"], stdout: "Claimed" }]);
 	const { details } = await loadPi(fake.env).call({ action: "start", ticket: "42" });
 	assert.deepEqual((details.todoSeed as { metadata: unknown }).metadata, { ticket: "SKALD-42" });
 });

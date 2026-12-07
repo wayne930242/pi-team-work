@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -38,12 +38,35 @@ test("an undecided project gets the status line and, once per session, the setup
 	assert.match(instruction, /Trello/);
 	assert.match(instruction, /team_work action=setup/);
 	assert.match(instruction, /team_work action=decline/);
+	assert.match(instruction, /team_work action=sources/);
 	assert.match(instruction, /once/);
 
 	const second = await pi.beforeAgentStart({ cwd: repo.work });
 	assert.equal(second.sections[SECTION], "ttt: undecided");
 	assert.equal(second.result, undefined, "the instruction is injected once per session");
 	assert.deepEqual(fake.calls(), [], "the prompt hook never runs ttt");
+});
+
+test("a configured new tracker keeps its provider identity without capability queries or setup", async () => {
+	const fake = fakeTtt([]);
+	const dir = workspace({ type: "future-tracker" });
+	const fired = await loadPi(fake.env).beforeAgentStart({ cwd: dir });
+	assert.match(fired.sections[SECTION] ?? "", /^ttt: tracker future-tracker SKALD/);
+	assert.equal(fired.result, undefined);
+	assert.deepEqual(fake.work(), [], "only the existing offline version probe is allowed");
+});
+
+test("a shared new tracker routes personal setup to ttt rather than the fixed setup dialog", async () => {
+	const fake = fakeTtt([]);
+	const dir = workspace({ type: "future-tracker" });
+	writeFileSync(join(dir, ".ttt", "project.toon"), encode({ source: { type: "future-tracker" }, team: "skald", teams: { skald: { id: "SKALD" } } }));
+	unlinkSync(join(dir, ".ttt", "local.toon"));
+	const fired = await loadPi(fake.env).beforeAgentStart({ cwd: dir });
+	const instruction = fired.result?.message?.content ?? "";
+	assert.match(instruction, /team_work action=sources/);
+	assert.match(instruction, /ttt's own personal-setup instructions/);
+	assert.doesNotMatch(instruction, /For yes, call `team_work action=setup`/);
+	assert.deepEqual(fake.work(), []);
 });
 
 test("a resumed session that already holds the instruction does not get it again", async () => {

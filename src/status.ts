@@ -11,7 +11,7 @@ import { decode } from "@toon-format/toon";
 import { type Decision, readDecision } from "./decisions.ts";
 import { legacyPaths, type TttPaths } from "./paths.ts";
 import { type Project, workspaceDir } from "./project.ts";
-import { capLine, knownSource, safeDate, safeId, safePath } from "./sanitize.ts";
+import { capLine, knownSource, safeDate, safeId, safePath, sourceId } from "./sanitize.ts";
 
 export interface WorkspaceStatus {
 	/** The `.ttt` directory. */
@@ -169,7 +169,7 @@ function sourceLabel(source: string): string {
 		case "gitlab":
 			return "gitlab";
 		default:
-			return "unknown source";
+			return sourceId(source) ? `tracker ${source}` : "unknown source";
 	}
 }
 

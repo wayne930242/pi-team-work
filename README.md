@@ -17,6 +17,7 @@ Run pi in the project checkout. Use `setup` to create a ttt workspace or finish 
 
 ## Actions
 
+- `sources`: Read the installed ttt's supported sources and features, even before a workspace exists. The installed ttt is the authority; this extension does not add tracker providers.
 - `setup`: Choose a tracker and confirm the `ttt init` options; if the team already shared its settings, configure only your own account.
 - `decline`: Record that the project does not need ticket tracking; leave any existing workspace intact.
 - `forget`: Clear the saved tracking decision without changing the workspace.
@@ -26,6 +27,8 @@ Run pi in the project checkout. Use `setup` to create a ttt workspace or finish 
 - `declare`: Preview and confirm a worker’s risk declaration without posting another handoff. Pass `risk` here or on `handoff`: `medium @ <sha40> | scope: checkout totals | signals: two payment routes`. Use the full commit ID. Declare again after every new commit; if review widened the feature, describe that change in `scope`. These writes require ttt 3.23.0 or later, which lists `risk-declaration` in `ttt capabilities --toon`.
 - `pickup`: Read the latest declaration and handoff, and check its head and reviewed head against the remote branch, without claiming the ticket.
 - `close`: Complete a standalone ticket, or close its work order after merge from the checkout that owns the order.
+
+The setup dialog handles GitHub, GitLab, Linear, Trello, and local boards. If a newer ttt advertises another source (for example a future Plane or Forgejo provider), configure it using that ttt's own setup instructions. Ticket actions accept an already-configured source when `ttt capabilities` lists it and the required machine features are present. Its provider ID is retained in the status line and todo seed. This does not claim that current ttt releases support those example services or add their setup, label, or PR APIs here.
 
 ## Status and decisions
 
