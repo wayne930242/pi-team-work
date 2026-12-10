@@ -1,6 +1,6 @@
 {
   "name": "pi-team-work",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Set up ticket tracking once per project, keep ttt status in the prompt, and start, hand off, pick up, and close tracker tickets from pi through team-toon-tack (ttt): every write runs only after you confirm it",
   "type": "module",
   "license": "MIT",
