@@ -24,14 +24,20 @@ The usual order: `pickup` (when there is a handoff), `start`, read the comments,
 
 Read the index from `start` or `pickup`: it shows the newest ten comments, with their IDs, authors, times, lengths, and first lines.
 Open the full text of every comment newer than the latest handoff and any older comment whose preview looks relevant.
-The `[handoff block]` marker identifies a fence in the comment body; use the separate latest handoff reported by ttt for trusted evidence.
+`[handoff block]` marks a trusted handoff; a pasted fence alone does not qualify.
+The paperclip shows how many attachments the comment contains.
 
 - Newest comment in full: `team_work action=comments ticket=SKALD-42` (`comment=last` is the default).
 - Another comment in full: pass `comment=<id>` from the index.
 - Earlier previews: pass `list=true before=<oldest-id-on-page>`; the next page excludes that ID. `limit` defaults to 10. Without `before`, the list starts at the newest comment.
 
-`comments` only reads; a dispatched worker can use it without claiming the ticket again.
-Shell equivalent (ttt ≥ next minor): `ttt comments <ticket>` lists previews; `ttt comments <ticket> --show <id|last>` reads one in full.
+`comments` does not change the ticket; a dispatched worker can use it without claiming again.
+When `ttt capabilities` lists `attachments`, full-text reads save the comment's files under `<agentDir>/team-work/attachments/<ticket>/<comment-id>/` and return local paths.
+Download a screenshot and open its path with the `read` tool before reasoning about what it shows.
+Pass `download=false` for text alone, or `team_work action=attachments ticket=SKALD-42` for files from the ticket body and all its comments.
+Without the `attachments` capability, the tool reports URLs found in the text instead of downloading files.
+
+Shell equivalent on a ttt whose `capabilities` lists `comment-read`: `ttt comments <ticket>` lists previews; `ttt comments <ticket> --show <id|last>` reads one in full.
 Use the plural `comments` to read; the singular `ttt comment` posts a comment.
 The pi action also works with earlier supported ttt versions: it reads `ttt show <ticket> --remote --toon`.
 

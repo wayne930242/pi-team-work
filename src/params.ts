@@ -3,7 +3,7 @@
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 
-export const TICKET_ACTIONS = ["start", "handoff", "declare", "pickup", "comments", "close"] as const;
+export const TICKET_ACTIONS = ["start", "handoff", "declare", "pickup", "comments", "attachments", "close"] as const;
 export const PROJECT_ACTIONS = ["setup", "decline", "forget", "labels"] as const;
 export const SOURCES = ["github", "gitlab", "linear", "trello", "local"] as const;
 export const LABEL_OPS = ["list", "create", "edit", "bind"] as const;
@@ -23,9 +23,10 @@ const SetupLabel = Type.Object({
 
 export const Params = Type.Object({
 	action: StringEnum([...TICKET_ACTIONS, ...PROJECT_ACTIONS], {
-		description: "Ticket: start, handoff, declare, pickup, comments, close. Project: setup, decline, forget, labels.",
+		description: "Ticket: start, handoff, declare, pickup, comments, attachments, close. Project: setup, decline, forget, labels.",
 	}),
 	ticket: Type.Optional(Type.String({ description: "The ticket for a ticket action: KEY-42, 42, owner/repo#42, or its issue URL." })),
+	download: Type.Optional(Type.Boolean({ description: "comments full text: download attachments to the local agent directory (default true); false reads only text." })),
 	comment: Type.Optional(Type.String({ description: "comments: read the full body by comment id, or last (default) for the newest." })),
 	list: Type.Optional(Type.Boolean({ description: "comments: return an index page instead of a full comment." })),
 	before: Type.Optional(Type.String({ description: "comments with list: true: start after this comment id, going from newest to oldest." })),
@@ -83,6 +84,7 @@ export interface SetupLabelParam {
 export interface TeamWorkParams {
 	action: (typeof TICKET_ACTIONS)[number] | (typeof PROJECT_ACTIONS)[number];
 	ticket?: string;
+	download?: boolean;
 	comment?: string;
 	list?: boolean;
 	before?: string;

@@ -83,7 +83,7 @@ for (const action of ["start", "pickup", "comments"]) {
 		const index = details.commentIndex as { entries: { id: string; preview: string }[]; older: number };
 		assert.ok(index, "missing commentIndex");
 		assert.deepEqual(index.entries.map(e => e.id), ["c12", "c11", "c10", "c09", "c08", "c07", "c06", "c05", "c04", "c03"]);
-		assert.deepEqual(index.entries[0], { id: "c12", author: "bob", createdAt: "2026-12-12T00:00:00Z", length: [...latestBody].length, preview: "Latest 🎲", handoffBlock: false });
+		assert.deepEqual(index.entries[0], { id: "c12", author: "bob", createdAt: "2026-12-12T00:00:00Z", length: [...latestBody].length, preview: "Latest 🎲", handoffBlock: false, attachmentCount: 0 });
 		assert.match(index.entries[1]!.preview, /…$/u);
 		assert.doesNotMatch(index.entries[1]!.preview, /�|CUT/);
 		assert.match(text, /c10[^\n]*\[handoff block\]/);

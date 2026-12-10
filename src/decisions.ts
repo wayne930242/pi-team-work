@@ -27,12 +27,16 @@ interface DecisionFile {
 	projects: Record<string, Decision>;
 }
 
-/** `$PI_CODING_AGENT_DIR` (default `~/.pi/agent`) / team-work / projects.json. */
-export function decisionsPath(env: NodeJS.ProcessEnv): string {
+/** Team Work's private state under the active pi agent directory. */
+export function teamWorkDir(env: NodeJS.ProcessEnv): string {
 	const home = env.HOME?.trim() || homedir();
 	const configured = env.PI_CODING_AGENT_DIR?.trim();
 	const agentDir = configured ? resolve(configured.replace(/^~(?=$|\/)/, home)) : join(home, ".pi", "agent");
-	return join(agentDir, "team-work", "projects.json");
+	return join(agentDir, "team-work");
+}
+
+export function decisionsPath(env: NodeJS.ProcessEnv): string {
+	return join(teamWorkDir(env), "projects.json");
 }
 
 /** A project's key: its real path, so a symlinked tmp or home folder names one project. */

@@ -13,6 +13,7 @@ import type { ActionResult } from "./types.ts";
 export interface PickupParams {
 	ticket: string;
 	readsRisk: boolean;
+	nativeIndex: boolean;
 }
 
 export async function pickup(ttt: Ttt, params: PickupParams): Promise<ActionResult> {
@@ -20,7 +21,7 @@ export async function pickup(ttt: Ttt, params: PickupParams): Promise<ActionResu
 	const id = doc.ticket.id;
 	const latest = doc.handoffs[0];
 	const riskLines = doc.risk ? [`risk: ${doc.risk}`] : params.readsRisk ? [] : ["This ttt cannot report worker risk; use a build with the risk-declaration capability to check it."];
-	const index = commentIndex(doc);
+	const index = await commentIndex(ttt, doc, params.nativeIndex);
 	const summary = [describeTicket(doc.ticket), ...riskLines, "", describeIndex(id, index)].join("\n");
 	const risk = doc.risk ? { risk: doc.risk } : {};
 	if (!latest) {

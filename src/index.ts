@@ -9,6 +9,7 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { attachments } from "./actions/attachments.ts";
 import { close } from "./actions/close.ts";
 import { comments } from "./actions/comments.ts";
 import { type Confirmer, declare, handoff } from "./actions/handoff.ts";
@@ -35,7 +36,7 @@ export const DESCRIPTION = [
 	"action=handoff has ttt build and verify a handoff comment (head = origin/<branch>, reviewed head and test runs on that head or its ancestors, PR, order), shows it to the user, and posts it only when the user confirms; without a UI it returns the preview and posts nothing. Include the worker's functional risk declaration at the final head when the project uses risk. Pass only evidence you ran: verified commits, test runs, review verdicts, blockers, and one next step.",
 	"action=declare previews the worker's new risk declaration and posts only after confirmation. Re-declare at each new head, including review fixes; if review widened the feature, report the wider scope.",
 	"action=pickup is read-only: the latest worker risk declaration (including re-declarations), the latest handoff, and whether its head and reviewed head are still origin/<branch> after a fetch; it claims nothing.",
-	"start and pickup include the newest ten comment previews. action=comments reads the full text by comment id (last by default), or pages through previews with list: true, before and limit. It claims and writes nothing.",
+	"start and pickup include the newest ten comment previews. action=comments reads the full text by comment id (last by default), or pages through previews with list: true, before and limit. Full-text reads download attachments to the local pi agent directory by default; pass download: false for text alone. action=attachments downloads files from the ticket body and all comments. Neither action changes the ticket; without ttt's attachments capability they return URLs instead.",
 	"action=close completes the ticket: one a local work order holds closes only from the copy that writes the order (`ttt order close --merged <mergedSha>`), else it refuses and names who writes it; a standalone ticket closes with `ttt done -m <message>`.",
 	"Never close tickets from a todo list or a status board, and never use gh/glab issue commands for these steps.",
 	"Project actions (no ticket): action=setup runs `ttt init` non-interactively in the checkout for the source the user chose (github, gitlab, linear, trello, or local); it shows the user the exact options (source, repo, user, labels, auth, and with ttt >= 3.21 whether project settings are shared: shareProject, default false) and runs only when they confirm, then records the project as configured. In a clone whose team shared .ttt/project.toon, setup takes no source or labels: it runs ttt's personal init (user and auth only) for the shared target, after the user confirms that target.",
@@ -69,13 +70,15 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 		required(params, ["ticket"]);
 		const ticket = params.ticket ?? "";
 		if (!checked.has(cwd)) checked.set(cwd, await checkCapabilities(ttt));
+		const features = checked.get(cwd)?.features ?? [];
+		const nativeIndex = features.includes("comment-read");
 		if ((params.action === "declare" || (params.action === "handoff" && params.risk !== undefined)) && !checked.get(cwd)?.features.includes("risk-declaration")) {
 			checked.delete(cwd);
 			throw new TeamWorkRefusal("This ttt lacks risk-declaration. Install a ttt build with that feature before submitting a worker's risk; nothing posted.");
 		}
 		switch (params.action) {
 			case "start":
-				return start(ttt, { ...params, ticket }, checked.get(cwd)?.workspace?.source);
+				return start(ttt, { ...params, ticket }, checked.get(cwd)?.workspace?.source, nativeIndex);
 			case "handoff":
 				required(params, ["branch", "head", "next"]);
 				return handoff(ttt, { ...params, ticket, branch: params.branch ?? "", head: params.head ?? "", next: params.next ?? "" }, ui, signal);
@@ -83,9 +86,14 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 				required(params, ["risk"]);
 				return declare(ttt, ticket, params.risk ?? "", ui, signal);
 			case "pickup":
-				return pickup(ttt, { ticket, readsRisk: checked.get(cwd)?.features.includes("risk-declaration") === true });
+				return pickup(ttt, { ticket, readsRisk: features.includes("risk-declaration"), nativeIndex });
 			case "comments":
-				return comments(ttt, { ...params, ticket });
+				return comments(ttt, { ...params, ticket }, { features, env: baseEnv });
+			case "attachments":
+				if ([params.comment, params.download, params.list, params.before, params.limit].some(value => value !== undefined)) {
+					throw new TeamWorkRefusal("attachments downloads the whole ticket. Use comments for a single comment or a text-only read.");
+				}
+				return attachments(ttt, ticket, { features, env: baseEnv });
 			case "close":
 				return close(ttt, { ...params, ticket });
 			default:
@@ -136,6 +144,7 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 					case "declare":
 					case "pickup":
 					case "comments":
+					case "attachments":
 					case "close": {
 						const currentName = async () => {
 							const ws = workspaceDir(env, ctx.cwd, true);
@@ -156,7 +165,7 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 					}
 					default:
 						throw new TeamWorkRefusal(
-							`Unknown action ${String((params as { action: unknown }).action)}: use start, handoff, declare, pickup, comments, close, setup, decline, forget, or labels.`,
+							`Unknown action ${String((params as { action: unknown }).action)}: use start, handoff, declare, pickup, comments, attachments, close, setup, decline, forget, or labels.`,
 						);
 				}
 				return { content: [{ type: "text", text: result.text }], details: result.details };

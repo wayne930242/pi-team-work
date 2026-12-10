@@ -41,10 +41,11 @@ export function todoSeed(ticket: TicketInfo, handoff: Handoff | undefined, works
 	};
 }
 
-export async function start(ttt: Ttt, params: StartParams, workspaceSource?: string): Promise<ActionResult> {
+export async function start(ttt: Ttt, params: StartParams, workspaceSource?: string, nativeIndex = false): Promise<ActionResult> {
 	if (params.project && !params.order) throw new TeamWorkRefusal("start: project goes with order (order: auto).");
 	const doc = await readTicket(ttt, params.ticket);
 	const id = doc.ticket.id;
+	const index = await commentIndex(ttt, doc, nativeIndex);
 	const claimArgs = ["claim", id, ...(params.order ? ["--order", params.order] : []), ...(params.project ? ["--project", params.project] : [])];
 	const claim = await ttt.run(claimArgs);
 	const claimOutput = [claim.stdout, claim.stderr].filter((s) => s.trim()).join("\n");
@@ -58,7 +59,6 @@ export async function start(ttt: Ttt, params: StartParams, workspaceSource?: str
 	}
 	const latest = doc.handoffs[0];
 	const seed = todoSeed(doc.ticket, latest, workspaceSource);
-	const index = commentIndex(doc);
 	const text = [
 		`Claimed ${id}.`,
 		"",
