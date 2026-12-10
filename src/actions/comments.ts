@@ -24,15 +24,22 @@ export async function comments(ttt: Ttt, params: CommentsParams, context: Commen
 	const c = doc.comments[id === "last" ? 0 : commentPosition(doc, id)];
 	if (!c) return { text: `${ticket}: no comments.`, details: { ...details, comment: null } };
 	let full = c;
-	let files: { text: string; attachments: unknown[]; links: string[] } | undefined;
+	let files: Pick<Awaited<ReturnType<typeof downloadFiles>>, "text" | "attachments" | "links"> | undefined;
 	if (params.download !== false) {
 		if (context.features.includes("attachments")) {
-			const downloaded = await downloadFiles(ttt, ticket, context.env, c.id);
-			const fresh = downloaded.rawComment;
-			if (!record(fresh) || fresh.id !== c.id || typeof fresh.body !== "string" || typeof fresh.user !== "string" || typeof fresh.createdAt !== "string")
-				throw new TeamWorkRefusal(`ttt comments ${ticket} did not return the requested comment.`);
-			full = { id: c.id, author: fresh.user, createdAt: fresh.createdAt, body: fresh.body };
-			files = downloaded;
+			try {
+				const downloaded = await downloadFiles(ttt, ticket, context.env, c.id);
+				const fresh = downloaded.rawComment;
+				if (!record(fresh) || fresh.id !== c.id || typeof fresh.body !== "string" || typeof fresh.user !== "string" || typeof fresh.createdAt !== "string")
+					throw new TeamWorkRefusal(`ttt comments ${ticket} did not return the requested comment.`);
+				full = { id: c.id, author: fresh.user, createdAt: fresh.createdAt, body: fresh.body };
+				files = downloaded;
+			} catch (error) {
+				if (error instanceof Error && error.name === "AbortError") throw error;
+				const reason = error instanceof Error ? error.message : String(error);
+				return { text: `Attachment download failed: ${reason}\nretry with download:false or action=attachments\n\n${commentHeader(c)}\n${c.body}`,
+					details: { ...details, comment: c.id, downloadError: reason } };
+			}
 		} else {
 			const legacy = legacyLinks([c.body]);
 			if (legacy.links.length) files = legacy;

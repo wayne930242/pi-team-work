@@ -8,10 +8,10 @@ import type { ActionResult } from "./types.ts";
 
 export interface CommentContext { features: readonly string[]; env: NodeJS.ProcessEnv }
 
-function outputDir(env: NodeJS.ProcessEnv, ids: string[]) {
+function outputDir(env: NodeJS.ProcessEnv, ticket: string) {
 	let dir = teamWorkDir(env);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
-	for (const part of ["attachments", ...ids.map(id => encodeURIComponent(id).replace(/^\.{1,2}$/u, s => "%2E".repeat(s.length)))]) {
+	for (const part of ["attachments", encodeURIComponent(ticket).replace(/^\.{1,2}$/u, s => "%2E".repeat(s.length))]) {
 		if (!part) throw new TeamWorkRefusal("Missing attachment directory id.");
 		dir = join(dir, part);
 		mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -28,12 +28,17 @@ export function legacyLinks(bodies: string[]) {
 export async function downloadFiles(ttt: Ttt, ticket: string, env: NodeJS.ProcessEnv, comment?: string) {
 	const ids = comment === undefined ? [ticket] : [ticket, comment];
 	if (ids.some(id => !id || id.startsWith("-"))) throw new TeamWorkRefusal("Invalid attachment selector.");
-	const dir = outputDir(env, ids);
+	// Both commands take the ticket root; ttt creates the per-comment directory and owns its manifest.
+	const dir = outputDir(env, ticket);
 	const args = comment === undefined ? ["attachments", ticket, "--out", dir] : ["comments", ticket, "--show", comment, "--attachments", dir];
 	const raw = await readCommentWire(ttt, args, ticket);
 	const invalid = () => new TeamWorkRefusal(`ttt ${args[0]} ${ticket} returned an invalid attachment document.`);
-	if (!Array.isArray(raw.attachments) || !Array.isArray(raw.links) || !raw.links.every(v => typeof v === "string")) throw invalid();
-	const links = raw.links as string[];
+	if (!Array.isArray(raw.attachments) || !Array.isArray(raw.links)) throw invalid();
+	const links = raw.links.map((v: unknown) => {
+		if (typeof v === "string") return v;
+		if (record(v) && typeof v.url === "string" && typeof v.reason === "string") return { url: v.url, reason: v.reason };
+		throw invalid();
+	});
 	const attachments = raw.attachments.map((a: unknown) => {
 		if (!record(a) || typeof a.name !== "string" || typeof a.url !== "string" || typeof a.path !== "string" || !isAbsolute(a.path)
 			|| typeof a.bytes !== "number" || !Number.isSafeInteger(a.bytes) || a.bytes < 0 || typeof a.mime !== "string") throw invalid();
@@ -41,7 +46,8 @@ export async function downloadFiles(ttt: Ttt, ticket: string, env: NodeJS.Proces
 		if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw invalid();
 		return { name: a.name, url: a.url, path: a.path, bytes: a.bytes, mime: a.mime };
 	});
-	const text = [`Downloaded ${attachments.length} attachment(s):`, ...attachments.map(a => a.path), ...(links.length ? ["Links not downloaded:", ...links] : [])].join("\n");
+	const linkLines = links.map(link => typeof link === "string" ? link : `${link.url} — not downloaded: ${link.reason}`);
+	const text = [`Downloaded ${attachments.length} attachment(s):`, ...attachments.map(a => a.path), ...(linkLines.length ? ["Links not downloaded:", ...linkLines] : [])].join("\n");
 	return { rawComment: raw.comment, text, attachments, links };
 }
 

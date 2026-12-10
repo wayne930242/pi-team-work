@@ -60,19 +60,47 @@ test("old ttt: count attachment links, return URLs instead of paths, never downl
 	assert.ok(fake.work().every(([name]) => name === "show"));
 });
 
-test("default full-text read downloads into the resolved comment id directory; download: false skips it", async () => {
+test("two full-text reads give ttt the ticket root and return the same single-nested path; download: false skips it", async () => {
 	const fake = fakeTtt([]);
-	const dir = join(fake.agentDir, "team-work", "attachments", ticket, "4");
-	const path = join(dir, "diagram.png");
+	const dir = join(fake.agentDir, "team-work", "attachments", ticket);
+	// ttt, not pi, appends the selected comment id to --attachments and owns the manifest.
+	const path = join(dir, "4", "diagram.png");
 	const attachment = { name: "diagram.png", url: pic, path, bytes: 4, mime: "image/png" };
-	writeFileSync(join(fake.dir, "rules.json"), JSON.stringify([cap("attachments", "comment-read"), remote, { match: ["comments", "--attachments"], stdout: encode({ticket, comment:{id:"4", user:"eve", createdAt:date, body}, attachments:[attachment],links:["https://other.test/external"]}) }]));
+	writeFileSync(join(fake.dir, "rules.json"), JSON.stringify([cap("attachments", "comment-read"), remote, { match: ["comments", "--attachments", dir], stdout: encode({ticket, comment:{id:"4", user:"eve", createdAt:date, body}, attachments:[attachment],links:["https://other.test/external"]}) }]));
 	const pi = loadPi(fake.env);
 	const { text, details } = await pi.call({ action: "comments", ticket });
 	assert.ok(text.includes(path) && text.includes("https://other.test/external") && text.endsWith(body));
 	assert.deepEqual(details.attachments, [attachment]);
-	assert.ok(fake.work().some(argv => argv.join(" ") === `comments ${ticket} --show 4 --attachments ${dir} --toon`));
+	const reread = await pi.call({ action: "comments", ticket, comment: "4" });
+	assert.deepEqual(reread.details.attachments, [attachment]);
 	await pi.call({ action: "comments", ticket, download: false });
-	assert.equal(fake.work().filter(args => args.includes("--attachments")).length, 1);
+	const args = ["comments", ticket, "--show", "4", "--attachments", dir, "--toon"];
+	assert.deepEqual(fake.work().filter(argv => argv.includes("--attachments")), [args, args]);
+});
+
+test("a refused download returns the previously read comment verbatim, reason and retry choices", async () => {
+	const fake = fakeTtt([cap("attachments"), remote, { match: ["comments", "--attachments"], code: 1, stderr: "attachment server unavailable" }]);
+	const { text, details } = await loadPi(fake.env).call({ action: "comments", ticket });
+	assert.ok(text.endsWith(`4 | eve | ${date}\n${body}`));
+	assert.ok(text.includes("attachment server unavailable"));
+	assert.ok(text.includes("retry with download:false or action=attachments"));
+	assert.equal(details.comment, "4");
+	assert.deepEqual(fake.work().map(argv => argv[0]), ["show", "comments"]);
+});
+
+test("per-file failures keep successful paths, URLs, reasons, and the comment", async () => {
+	const fake = fakeTtt([]);
+	const attachment = { name: "diagram.png", url: pic, path: join(fake.agentDir, "team-work", "attachments", ticket, "4", "diagram.png"), bytes: 4, mime: "image/png" };
+	const link = { url: pdf, reason: "HTTP 403" };
+	const doc = { ticket, comment: { id: "4", user: "eve", createdAt: date, body }, attachments: [attachment], links: [link] };
+	writeFileSync(join(fake.dir, "rules.json"), JSON.stringify([cap("attachments"), remote, { match: ["--attachments"], stdout: encode(doc) }, { match: ["--out"], stdout: encode(doc) }]));
+	const pi = loadPi(fake.env);
+	for (const action of ["comments", "attachments"]) {
+		const { text, details } = await pi.call({ action, ticket });
+		assert.ok(text.includes(attachment.path) && text.includes(pdf) && text.includes("not downloaded: HTTP 403"));
+		assert.deepEqual(details.links, [link]);
+		if (action === "comments") assert.ok(text.endsWith(`\n${body}`));
+	}
 });
 
 test("ticket attachments use ttt attachments and return its local paths", async () => {
