@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- Tracker text names people by their tracker name. `start` and `pickup` return the current user's name from the ttt workspace (Linear, Trello and local boards: display name; GitHub and GitLab: login), and `handoff`, `declare` and `close` refuse free text containing 「老闆」 or "the boss" before the preview, suggesting the name when known.
+
 ## 0.5.1
 
 - The skill now says who runs `start` when a coordinator dispatches one worker per ticket: whoever owns the ticket's todo. The coordinator starts each ticket, adds the todo from the seed, and passes the handoff in the worker's brief; the worker neither runs `start` nor claims again.
