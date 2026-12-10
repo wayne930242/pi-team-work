@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- `start` and `pickup` show an index of the ticket's 10 newest comments (id, author, time, length, preview, a handoff marker that follows ttt's trust rule, and an attachment count 📎) instead of whole bodies.
+- New read-only `comments` action: the latest comment by default, one by `comment` id, or a page with `list: true`, `before` and `limit`. Reading a full comment downloads its attachments through ttt into `<agentDir>/team-work/attachments/<ticket>/<comment-id>/` and returns local paths (`download: false` reads text only). A file that cannot be downloaded is listed with its reason, and the comment text still comes back.
+- New read-only `attachments` action: the attachments of the ticket body and every comment.
+- Comment reading needs a ttt whose `capabilities` list `comment-read`, and downloads need `attachments` (ttt 3.25.0). With an older ttt the actions read from `ttt show --remote` and list attachment URLs without downloading.
+
 ## 0.5.2
 
 - Tracker text names people by their tracker name. `start` and `pickup` return the current user's name from the ttt workspace (Linear, Trello and local boards: display name; GitHub and GitLab: login), and `handoff`, `declare` and `close` refuse free text containing 「老闆」 or "the boss" before the preview, suggesting the name when known.
