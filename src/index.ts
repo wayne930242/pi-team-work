@@ -10,6 +10,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { close } from "./actions/close.ts";
+import { comments } from "./actions/comments.ts";
 import { type Confirmer, declare, handoff } from "./actions/handoff.ts";
 import { labels } from "./actions/labels.ts";
 import { pickup } from "./actions/pickup.ts";
@@ -34,6 +35,7 @@ export const DESCRIPTION = [
 	"action=handoff has ttt build and verify a handoff comment (head = origin/<branch>, reviewed head and test runs on that head or its ancestors, PR, order), shows it to the user, and posts it only when the user confirms; without a UI it returns the preview and posts nothing. Include the worker's functional risk declaration at the final head when the project uses risk. Pass only evidence you ran: verified commits, test runs, review verdicts, blockers, and one next step.",
 	"action=declare previews the worker's new risk declaration and posts only after confirmation. Re-declare at each new head, including review fixes; if review widened the feature, report the wider scope.",
 	"action=pickup is read-only: the latest worker risk declaration (including re-declarations), the latest handoff, and whether its head and reviewed head are still origin/<branch> after a fetch; it claims nothing.",
+	"start and pickup include the newest ten comment previews. action=comments reads the full text by comment id (last by default), or pages through previews with list: true, before and limit. It claims and writes nothing.",
 	"action=close completes the ticket: one a local work order holds closes only from the copy that writes the order (`ttt order close --merged <mergedSha>`), else it refuses and names who writes it; a standalone ticket closes with `ttt done -m <message>`.",
 	"Never close tickets from a todo list or a status board, and never use gh/glab issue commands for these steps.",
 	"Project actions (no ticket): action=setup runs `ttt init` non-interactively in the checkout for the source the user chose (github, gitlab, linear, trello, or local); it shows the user the exact options (source, repo, user, labels, auth, and with ttt >= 3.21 whether project settings are shared: shareProject, default false) and runs only when they confirm, then records the project as configured. In a clone whose team shared .ttt/project.toon, setup takes no source or labels: it runs ttt's personal init (user and auth only) for the shared target, after the user confirms that target.",
@@ -82,8 +84,12 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 				return declare(ttt, ticket, params.risk ?? "", ui, signal);
 			case "pickup":
 				return pickup(ttt, { ticket, readsRisk: checked.get(cwd)?.features.includes("risk-declaration") === true });
-			default:
+			case "comments":
+				return comments(ttt, { ...params, ticket });
+			case "close":
 				return close(ttt, { ...params, ticket });
+			default:
+				throw new TeamWorkRefusal(`${params.action} is not a ticket action.`);
 		}
 	}
 
@@ -95,7 +101,7 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 			name: TOOL_NAME,
 			label: "Team Work",
 			description: DESCRIPTION,
-			promptSnippet: "Set up ticket tracking for a project, edit its labels, and start, hand off, re-declare risk, pick up, or close a tracker ticket through ttt",
+			promptSnippet: "Set up ticket tracking for a project, edit its labels, read ticket comments, and start, hand off, re-declare risk, pick up, or close a tracker ticket through ttt",
 			parameters: Params,
 			async execute(_toolCallId, raw, signal, _onUpdate, ctx) {
 				const params = raw as TeamWorkParams;
@@ -129,6 +135,7 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 					case "handoff":
 					case "declare":
 					case "pickup":
+					case "comments":
 					case "close": {
 						const currentName = async () => {
 							const ws = workspaceDir(env, ctx.cwd, true);
@@ -149,7 +156,7 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 					}
 					default:
 						throw new TeamWorkRefusal(
-							`Unknown action ${String((params as { action: unknown }).action)}: use start, handoff, declare, pickup, close, setup, decline, forget, or labels.`,
+							`Unknown action ${String((params as { action: unknown }).action)}: use start, handoff, declare, pickup, comments, close, setup, decline, forget, or labels.`,
 						);
 				}
 				return { content: [{ type: "text", text: result.text }], details: result.details };

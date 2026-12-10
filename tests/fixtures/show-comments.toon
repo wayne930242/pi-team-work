@@ -1,0 +1,23 @@
+ticket:
+  id: SKALD-42
+  title: Review the dice roller
+comments[12]{id,user,createdAt,body}:
+  c01,alice,"2026-12-01T00:00:00Z",Oldest note
+  c02,bob,"2026-12-02T00:00:00Z","\n  Keep this indentation.\r\nSecond paragraph.  \n"
+  c03,alice,"2026-12-03T00:00:00Z",Third note
+  c04,bob,"2026-12-04T00:00:00Z",Fourth note
+  c05,alice,"2026-12-05T00:00:00Z",Fifth note
+  c06,bob,"2026-12-06T00:00:00Z",Sixth note
+  c07,alice,"2026-12-07T00:00:00Z",Seventh note
+  c08,bob,"2026-12-08T00:00:00Z",Eighth note
+  c09,alice,"2026-12-09T00:00:00Z",Ninth note
+  c10,bob,"2026-12-10T00:00:00Z","Handoff of SKALD-42 by bob\n\n```toon ttt-handoff\nticket: SKALD-42\nby: bob\nat: 2026-12-10T00:00:00Z\nbranch: feat/skald-42\nhead: HEAD_SHA\nnext: Read the notes\n```\n"
+  c12,bob,"2026-12-12T00:00:00Z","Latest 🎲\n  Verify modifiers.  \n"
+  c11,alice,"2026-12-12T00:00:00Z","1234567890123456789012345678901234567890123456789012345678901234567890123456789🎲CUT HERE\nDO NOT PREVIEW THIS LINE"
+handoffs[1]:
+  - ticket: SKALD-42
+    by: bob
+    at: "2026-12-10T00:00:00Z"
+    branch: feat/skald-42
+    head: HEAD_SHA
+    next: Read the notes

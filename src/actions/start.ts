@@ -5,6 +5,7 @@
  * returned for the agent to add; this action writes no todo.
  */
 
+import { commentIndex, describeIndex } from "../comments.ts";
 import { describeHandoff, describeTicket, type Handoff, readTicket, type TicketInfo } from "../ticket.ts";
 import { TeamWorkRefusal, type Ttt } from "../ttt.ts";
 import { type ActionResult, tail } from "./types.ts";
@@ -57,12 +58,15 @@ export async function start(ttt: Ttt, params: StartParams, workspaceSource?: str
 	}
 	const latest = doc.handoffs[0];
 	const seed = todoSeed(doc.ticket, latest, workspaceSource);
+	const index = commentIndex(doc);
 	const text = [
 		`Claimed ${id}.`,
 		"",
 		describeTicket(doc.ticket),
 		"",
 		latest ? `Latest handoff (${doc.handoffs.length} on the ticket):\n${describeHandoff(latest)}` : "No handoff on the ticket.",
+		"",
+		describeIndex(id, index),
 		"",
 		`ttt claim said:\n${tail(claimOutput)}`,
 		"",
@@ -71,6 +75,6 @@ export async function start(ttt: Ttt, params: StartParams, workspaceSource?: str
 	].join("\n");
 	return {
 		text,
-		details: { action: "start", ticket: id, claimed: true, ...(params.order ? { order: params.order } : {}), handoff: latest ?? null, todoSeed: seed },
+		details: { action: "start", ticket: id, claimed: true, commentIndex: index, ...(params.order ? { order: params.order } : {}), handoff: latest ?? null, todoSeed: seed },
 	};
 }

@@ -25,7 +25,13 @@ Run pi in the project checkout. Use `setup` to create a ttt workspace or finish 
 - `handoff`: Preview an evidence-checked handoff comment and post it after you confirm.
 - `declare`: Preview and confirm a worker’s risk declaration without posting another handoff. Pass `risk` here or on `handoff`: `medium @ <sha40> | scope: checkout totals | signals: two payment routes`. Use the full commit ID. Declare again after every new commit; if review widened the feature, describe that change in `scope`. These writes require ttt 3.23.0 or later, which lists `risk-declaration` in `ttt capabilities --toon`.
 - `pickup`: Read the latest declaration and handoff, and check its head and reviewed head against the remote branch, without claiming the ticket.
+- `comments`: Read a comment in full or list previews, without claiming the ticket or posting anything.
 - `close`: Complete a standalone ticket, or close its work order after merge from the checkout that owns the order.
+
+`start` and `pickup` show the newest ten comments, with each ID, author, timestamp, length, and first line.
+Before working, read the comments posted since the latest handoff and any older ones that look relevant.
+`team_work action=comments ticket=SKALD-42` reads the latest comment (`comment=last`); pass `comment=<id>` to read another.
+For older previews, use `list=true before=<oldest-id-on-page>`; `limit` defaults to 10.
 
 Name people in ticket comments by their tracker display name (login on GitHub and GitLab).
 `start` and `pickup` return `currentUserDisplayName` when the workspace identifies one person.

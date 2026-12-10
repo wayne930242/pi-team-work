@@ -43,9 +43,18 @@ export interface TicketInfo {
 	localStatus?: string;
 }
 
+export interface TicketComment {
+	id: string;
+	author: string;
+	createdAt: string;
+	body: string;
+}
+
 export interface TicketDoc {
 	ticket: TicketInfo;
 	commentCount: number;
+	/** Newest first, including ordinary comments. */
+	comments: TicketComment[];
 	/** Latest trusted declaration, whether from a handoff or a later re-declaration. */
 	risk?: string;
 	/** Newest first. */
@@ -58,6 +67,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const text = (value: unknown) => (typeof value === "string" ? value : value === null || value === undefined ? "" : String(value));
 const list = (value: unknown) => (Array.isArray(value) ? value.map(text) : []);
+
+const compareIds = new Intl.Collator("en", { numeric: true });
 
 function toHandoff(value: unknown): Handoff | undefined {
 	if (!isRecord(value)) return undefined;
@@ -93,6 +104,11 @@ export function parseTicketDoc(raw: string): TicketDoc | undefined {
 	if (!isRecord(doc) || !isRecord(doc.ticket) || typeof doc.ticket.id !== "string") return undefined;
 	const t = doc.ticket;
 	const provider = isRecord(t.ref) ? t.ref.provider : undefined;
+	const comments: TicketComment[] = [];
+	for (const c of Array.isArray(doc.comments) ? doc.comments : []) {
+		if (!isRecord(c) || typeof c.id !== "string" || typeof c.body !== "string") return undefined;
+		comments.push({ id: c.id, author: text(c.user), createdAt: text(c.createdAt), body: c.body });
+	}
 	return {
 		ticket: {
 			id: t.id as string,
@@ -107,7 +123,9 @@ export function parseTicketDoc(raw: string): TicketDoc | undefined {
 			...(typeof t.localStatus === "string" && t.localStatus ? { localStatus: t.localStatus } : {}),
 		},
 		...(typeof doc.risk === "string" ? { risk: doc.risk } : {}),
-		commentCount: Array.isArray(doc.comments) ? doc.comments.length : 0,
+		commentCount: comments.length,
+		// Tracker order varies. Match the CLI's descending id tie-break for same-time comments.
+		comments: comments.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || compareIds.compare(b.id, a.id)),
 		handoffs: Array.isArray(doc.handoffs) ? doc.handoffs.map(toHandoff).filter((h): h is Handoff => h !== undefined) : [],
 	};
 }

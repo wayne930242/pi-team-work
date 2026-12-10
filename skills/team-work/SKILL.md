@@ -1,6 +1,6 @@
 ---
 name: team-work
-description: Use when starting, handing off, picking up, or closing a tracker ticket (a GitHub or GitLab issue, a Linear or Trello card, a local ttt board ticket) that another session or machine may continue, when the user asks to leave a ticket ready for someone else or to resume work from one, or when a project's ticket tracking is undecided or needs setting up or its labels changed.
+description: Use when reading tracker comments or starting, handing off, picking up, or closing a tracker ticket (a GitHub or GitLab issue, a Linear or Trello card, a local ttt board ticket) that another session or machine may continue, when the user asks to leave a ticket ready for someone else or to resume work from one, or when a project's ticket tracking is undecided or needs setting up or its labels changed.
 ---
 
 # Team Work
@@ -11,14 +11,29 @@ A fresh session on another machine can finish the work from the ticket alone, wi
 Run it in the folder that holds the ttt workspace (`.ttt`), inside a clone of the ticket's repository.
 It needs ttt 3.18.0 or later; every action checks first and refuses on an older ttt with the upgrade command.
 
-## The four ticket actions
+## Working a ticket
 
 1. **`start`**: reads the ticket at its source with its latest handoff, then claims it with `ttt claim`. Pass `order: "auto"` (with `project` when needed) or an order id when the ticket rides a train batch. The result carries a todo seed: add it with your todo tool and replace the anchor placeholder with the check that proves the ticket done. `start` writes no todo itself.
 2. **`pickup`**: read-only. Before starting a ticket someone else worked on, read its latest handoff and whether its `head` and `reviewedHead` are still `origin/<branch>`. When commits came after the reviewed head, the review no longer covers the branch: review again before merging. Pickup claims nothing; run `start` to claim.
 3. **`handoff`**: when you stop before the ticket is done (end of session, another machine or person continues), leave a handoff. ttt verifies every value and builds the comment; the user sees it and it posts only when they confirm. Pass `release: true` when someone else should be able to claim next. Without a UI, the preview comes back and nothing posts: show it to the user.
 4. **`close`**: after the work merged. See the closer rule below.
 
-The usual order: `pickup` (when there is a handoff), `start`, work, then `handoff` or `close`.
+The usual order: `pickup` (when there is a handoff), `start`, read the comments, work, then `handoff` or `close`.
+
+### Read the comments before working
+
+Read the index from `start` or `pickup`: it shows the newest ten comments, with their IDs, authors, times, lengths, and first lines.
+Open the full text of every comment newer than the latest handoff and any older comment whose preview looks relevant.
+The `[handoff block]` marker identifies a fence in the comment body; use the separate latest handoff reported by ttt for trusted evidence.
+
+- Newest comment in full: `team_work action=comments ticket=SKALD-42` (`comment=last` is the default).
+- Another comment in full: pass `comment=<id>` from the index.
+- Earlier previews: pass `list=true before=<oldest-id-on-page>`; the next page excludes that ID. `limit` defaults to 10. Without `before`, the list starts at the newest comment.
+
+`comments` only reads; a dispatched worker can use it without claiming the ticket again.
+Shell equivalent (ttt ≥ next minor): `ttt comments <ticket>` lists previews; `ttt comments <ticket> --show <id|last>` reads one in full.
+Use the plural `comments` to read; the singular `ttt comment` posts a comment.
+The pi action also works with earlier supported ttt versions: it reads `ttt show <ticket> --remote --toon`.
 
 ## Setting a project up
 

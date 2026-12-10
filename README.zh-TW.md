@@ -25,7 +25,13 @@ pi install npm:pi-team-work
 - `handoff`：預覽已核對驗證資料的交接留言，確認後才張貼。
 - `declare`：預覽並確認工作者的風險申報，不必為此再貼一份交接。`declare` 和 `handoff` 都接受 `risk`，例如 `medium @ <sha40> | scope: 結帳金額 | signals: 兩條付款路由`。請填入完整的提交識別碼。每次新增提交都要補申報；若審查後擴大功能，請在 `scope` 寫明。申報需要 ttt 3.23.0 以上，它的 `ttt capabilities --toon` 會列出 `risk-declaration`。
 - `pickup`：讀取最新申報和交接，比對交接與審查所記錄的提交是否仍是遠端分支的最新提交，不認領任務。
+- `comments`：閱讀單則留言全文或列出留言摘要，不會認領任務或張貼留言。
 - `close`：結束獨立任務；若任務屬於工單，合併後由負責寫入該工單的工作副本結單。
+
+`start` 和 `pickup` 會列出最近十則留言，每則附上 ID、作者、時間、字數和首行預覽。
+動手前，先讀完最新一次交接後的留言；更早的留言若看來與任務有關，也要打開全文。
+用 `team_work action=comments ticket=SKALD-42` 可讀取最新留言（預設為 `comment=last`），指定 `comment=<id>` 則可讀取該則全文。
+往前翻頁時，將這一頁最舊的留言 ID 填入 `list=true before=<id>`；每頁預設十則，可用 `limit` 調整。
 
 任務留言提到人時，請用對方在看板上的顯示名稱；GitHub 和 GitLab 則用登入名稱。
 工作區設有單一使用者且能查到名稱時，`start` 和 `pickup` 會在 `currentUserDisplayName` 回傳這個名稱。

@@ -70,6 +70,69 @@ test("start refuses project without order before reading the ticket", async () =
 	assert.deepEqual(fake.work(), []);
 });
 
+// ---- comments
+
+const commentShow = { match: ["show"], stdout: fixture("show-comments.toon") };
+const latestBody = "Latest 🎲\n  Verify modifiers.  \n";
+
+for (const action of ["start", "pickup", "comments"]) {
+	test(`comment index: ${action} shows the same ten previews, not the bodies`, async () => {
+		const fake = fakeTtt([CAPS, commentShow, { match: ["claim"], stdout: "Claimed" }]);
+		const repo = gitRepo(); // origin exists, but has no handoff branch
+		const { text, details } = await loadPi(fake.env).call({ action, ticket: "42", ...(action === "comments" ? { list: true } : {}) }, { cwd: repo.work });
+		const index = details.commentIndex as { entries: { id: string; preview: string }[]; older: number };
+		assert.ok(index, "missing commentIndex");
+		assert.deepEqual(index.entries.map(e => e.id), ["c12", "c11", "c10", "c09", "c08", "c07", "c06", "c05", "c04", "c03"]);
+		assert.deepEqual(index.entries[0], { id: "c12", author: "bob", createdAt: "2026-12-12T00:00:00Z", length: [...latestBody].length, preview: "Latest 🎲", handoffBlock: false });
+		assert.match(index.entries[1]!.preview, /…$/u);
+		assert.doesNotMatch(index.entries[1]!.preview, /�|CUT/);
+		assert.match(text, /c10[^\n]*\[handoff block\]/);
+		assert.match(text, /2 older[^\n]*action=comments[^\n]*before=c03/);
+		assert.doesNotMatch(text + JSON.stringify(details), /Verify modifiers|DO NOT PREVIEW|Oldest note/);
+		assert.equal(index.older, 2);
+		assert.deepEqual(fake.work().map(argv => argv[0]), action === "start" ? ["show", "claim"] : ["show"]);
+	});
+}
+
+test("comment reader: full text defaults to last, accepts an opaque id, and preserves whitespace", async () => {
+	const fake = fakeTtt([CAPS, commentShow]);
+	const pi = loadPi(fake.env);
+	for (const [params, id, author, body] of [
+		[{}, "c12", "bob", latestBody], [{ comment: "last" }, "c12", "bob", latestBody],
+		[{ comment: "c02" }, "c02", "bob", "\n  Keep this indentation.\r\nSecond paragraph.  \n"],
+	] as const) {
+		const { text } = await pi.call({ action: "comments", ticket: "42", ...params });
+		assert.ok(text.endsWith(`\n${body}`));
+		assert.match(text.split("\n")[0]!, new RegExp(`${id}.*${author}.*2026-12-`));
+	}
+	assert.deepEqual(fake.work(), Array.from({ length: 3 }, () => ["show", "42", "--remote", "--toon"]));
+	assert.deepEqual(pi.confirms, []);
+});
+
+test("comment reader: before excludes the cursor, limit controls page size, oldest ends paging", async () => {
+	const pi = loadPi(fakeTtt([CAPS, commentShow]).env);
+	for (const [before, expected, older] of [["c03", ["c02"], 1], ["c02", ["c01"], 0], ["c01", [], 0]] as const) {
+		const { details } = await pi.call({ action: "comments", ticket: "42", list: true, before, limit: 1 });
+		const page = details.commentIndex as { entries: { id: string }[]; older: number };
+		assert.deepEqual(page.entries.map(e => e.id), expected);
+		assert.equal(page.older, older);
+	}
+});
+
+test("comment reader: reject unknown ids and incompatible arguments rather than returning a different comment", async () => {
+	const pi = loadPi(fakeTtt([CAPS, commentShow]).env);
+	for (const [params, error] of [
+		[{ comment: "absent" }, /absent/], [{ list: true, before: "absent" }, /absent/],
+		[{ list: true, comment: "c01" }, /comment.*list|list.*comment/], [{ before: "c03" }, /list: true/],
+		[{ limit: 1 }, /list: true/], [{ list: true, limit: 0 }, /positive integer/],
+	] as const) await assert.rejects(pi.call({ action: "comments", ticket: "42", ...params }), error);
+});
+
+test("comment reader: no comments is explicit for last and pickup without a handoff", async () => {
+	const pi = loadPi(fakeTtt([CAPS, { match: ["show"], stdout: showToon() }]).env);
+	for (const action of ["comments", "pickup"]) assert.match((await pi.call({ action, ticket: "42" })).text, /no comments/i);
+});
+
 // ---- handoff
 
 const PREVIEW = { digest: "fc172748bd07933e", at: "2026-11-30T12:03:18+08:00", comment: [{ body: "Handoff of SKALD-42 by wayne930242\n\nNext: Merge\n```toon ttt-handoff\nticket: SKALD-42\n```\n" }] };
