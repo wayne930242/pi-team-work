@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { encode } from "@toon-format/toon";
@@ -87,7 +87,7 @@ const HANDOFF = {
 	reviewedHead: "2b3c4d5e",
 	review: "P0/P1=0",
 	tests: [{ command: "npm test", sha: "2b3c4d5e", result: "pass" }],
-	blockers: ["Waits for the boss"],
+	blockers: ["Waits for Alice"],
 	pr: 51,
 	release: true,
 };
@@ -108,7 +108,7 @@ const ARGS = [
 	"--tests",
 	"npm test @ 2b3c4d5e = pass",
 	"--blocker",
-	"Waits for the boss",
+	"Waits for Alice",
 	"--pr",
 	"51",
 	"--release",
@@ -197,6 +197,71 @@ test("declare sends the exact preview digest only after a yes; decline and headl
 	}
 });
 
+// ---- tracker names
+
+function setIdentity(dir: string, source: string) {
+	const ws = join(dir, ".ttt");
+	mkdirSync(ws);
+	writeFileSync(join(ws, "local.toon"), encode({ current_user: "alice" }));
+	writeFileSync(join(ws, "config.toon"), encode({ source: { type: source }, users: { alice: { id: "opaque-42", displayName: "林 小安", login: "Alice-Dev" } } }));
+}
+
+for (const source of ["linear", "github", "gitlab", "trello", "local"]) {
+	test(`${source}: start and pickup expose the current tracker name`, async () => {
+		const caps = { ...CAPS, stdout: capsToon({ workspace: { source } }) };
+		const fake = fakeTtt([caps, { match: ["show"], stdout: showToon() }, { match: ["claim"], stdout: "Claimed" }]);
+		setIdentity(fake.dir, source);
+		const name = ["github", "gitlab"].includes(source) ? "Alice-Dev" : "林 小安";
+		const pi = loadPi(fake.env);
+		for (const action of ["start", "pickup"]) {
+			const { text, details } = await pi.call({ action, ticket: "42" }, { cwd: fake.dir });
+			assert.equal(details.currentUserDisplayName, name);
+			assert.ok(text.includes(name));
+		}
+	});
+}
+
+test("shared workspace uses the personal config paths ttt reports", async () => {
+	const personal = fakeTtt([]).dir;
+	setIdentity(personal, "local");
+	const files = Object.fromEntries(["config", "local", "project", "cache", "cycle", "env"].map(key => [key, join(personal, ".ttt", `${key}.toon`)]));
+	const fake = fakeTtt([CAPS, { match: ["--version"], stdout: "ttt v3.21.0" }, { match: ["config", "paths"], stdout: JSON.stringify(files) }, { match: ["show"], stdout: showToon() }]);
+	mkdirSync(join(fake.dir, ".ttt"));
+	const { details } = await loadPi(fake.env).call({ action: "pickup", ticket: "42" }, { cwd: fake.dir });
+	assert.equal(details.currentUserDisplayName, "林 小安");
+});
+
+for (const [field, params] of Object.entries({
+	next: { ...HANDOFF, next: "等老闆確認" },
+	blockers: { ...HANDOFF, blockers: ["clear", "ask THE BOSS."] },
+	review: { ...HANDOFF, review: "the boss approved" },
+	command: { ...HANDOFF, tests: [{ command: "test 'the boss'", sha: HANDOFF.head, result: "pass" }] },
+	risk: { ...HANDOFF, risk: `${RISK}; 老闆` },
+	declare: { action: "declare", ticket: "42", risk: `${RISK}; the boss` },
+	close: { action: "close", ticket: "42", message: "As requested by the boss" },
+})) {
+	test(`${field}: refuse a role nickname before preview or post`, async () => {
+		const fake = fakeTtt([RISK_CAPS]);
+		setIdentity(fake.dir, "linear");
+		const pi = loadPi(fake.env);
+		await assert.rejects(pi.call(params, { cwd: fake.dir, answer: true }), /林 小安/);
+		assert.deepEqual(fake.work(), []);
+		assert.deepEqual(pi.confirms, []);
+	});
+}
+
+test("role check respects English word boundaries", async () => {
+	const fake = handoffFake();
+	await loadPi(fake.env).call({ ...HANDOFF, next: "Check the bossy and soothe boss cases" }, { hasUI: false });
+	assert.equal(fake.work().length, 1);
+});
+
+test("no configured name: reject without guessing a replacement", async () => {
+	const fake = fakeTtt([CAPS]);
+	await assert.rejects(loadPi(fake.env).call({ ...HANDOFF, next: "老闆" }), /tracker display name/i);
+	assert.deepEqual(fake.work(), []);
+});
+
 // ---- pickup
 
 function pickupFake(handoff: Record<string, unknown> | undefined) {
@@ -273,8 +338,8 @@ test("ttt's own show document, as 3.18 encodes it, parses with its handoffs newe
 		reviewed_head: "REVIEWED_SHA",
 		review: "P0/P1=0",
 		tests: [{ command: "bun test tests/unit/lib", sha: "HEAD_SHA", result: "pass" }],
-		blockers: ["Waits for the boss"],
-		next: "Merge after the boss reads the preview",
+		blockers: ["Waits for Alice"],
+		next: "Merge after Alice reads the preview",
 		pr: 51,
 		released: true,
 	});

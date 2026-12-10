@@ -24,8 +24,8 @@ handoffs[2]:
     review: P0/P1=0
     tests[1]{command,sha,result}:
       bun test tests/unit/lib,HEAD_SHA,pass
-    blockers[1]: Waits for the boss
-    next: Merge after the boss reads the preview
+    blockers[1]: Waits for Alice
+    next: Merge after Alice reads the preview
     pr: 51
     released: true
   - ticket: SKALD-42

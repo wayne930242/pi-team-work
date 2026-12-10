@@ -20,6 +20,7 @@ export interface WorkspaceStatus {
 	/** The repo, project, team key, or board the workspace takes tickets from. */
 	target?: string;
 	user?: string;
+	currentUserDisplayName?: string;
 	inProgress: string[];
 	/** Forge label roles not mapped in config; undefined for other sources. */
 	missingLabels?: string[];
@@ -120,6 +121,9 @@ export function readWorkspace(dir: string, paths: TttPaths = legacyPaths(dir)): 
 		} else user ??= key;
 	}
 
+	// A multi-user workspace has no single person to name in a comment.
+	const entry = current.length === 1 ? users[current[0]!] : undefined;
+	const name = isRecord(entry) ? str(source === "github" || source === "gitlab" ? entry.login : entry.displayName) : undefined;
 	const tasks = Array.isArray(cycle.tasks) ? cycle.tasks.filter(isRecord) : [];
 	const inProgress = tasks
 		.filter((t) => t.localStatus === "in-progress")
@@ -134,6 +138,7 @@ export function readWorkspace(dir: string, paths: TttPaths = legacyPaths(dir)): 
 		source,
 		...(target ? { target } : {}),
 		...(user ? { user } : {}),
+		...(name && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) ? { currentUserDisplayName: name } : {}),
 		inProgress,
 		...(missingLabels ? { missingLabels } : {}),
 		...(project && !localDoc ? { personalMissing: true } : {}),

@@ -17,8 +17,10 @@ import { decline, forget, LABELS_TTT, setup } from "./actions/setup.ts";
 import { start } from "./actions/start.ts";
 import type { ActionResult } from "./actions/types.ts";
 import { Params, type TeamWorkParams } from "./params.ts";
-import { overrideName, resolveProject, sessionEnv } from "./project.ts";
+import { overrideName, resolveProject, sessionEnv, workspaceDir } from "./project.ts";
 import { createPathsCache } from "./paths.ts";
+import { readWorkspace } from "./status.ts";
+import { checkTrackerComment } from "./tracker-comment.ts";
 import { registerPrompt } from "./prompt.ts";
 import { type Capabilities, checkCapabilities, createTtt, REQUIRED_TTT, type Runner, spawnRunner, TeamWorkRefusal, type Ttt } from "./ttt.ts";
 
@@ -127,9 +129,24 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 					case "handoff":
 					case "declare":
 					case "pickup":
-					case "close":
+					case "close": {
+						const currentName = async () => {
+							const ws = workspaceDir(env, ctx.cwd, true);
+							if (!ws) return undefined;
+							const files = await paths.lookup(env, ctx.cwd, await resolveProject(ctx.cwd), ws.dir);
+							return readWorkspace(ws.dir, files)?.currentUserDisplayName;
+						};
+						await checkTrackerComment(params, currentName);
 						result = await ticketAction(params, createTtt(runner, env, ctx.cwd, signal), ctx.cwd, ui, signal);
+						if (params.action === "start" || params.action === "pickup") {
+							const name = await currentName();
+							if (name) {
+								result.details.currentUserDisplayName = name;
+								result.text += `\nCurrent user's tracker display name: ${JSON.stringify(name)}`;
+							}
+						}
 						break;
+					}
 					default:
 						throw new TeamWorkRefusal(
 							`Unknown action ${String((params as { action: unknown }).action)}: use start, handoff, declare, pickup, close, setup, decline, forget, or labels.`,

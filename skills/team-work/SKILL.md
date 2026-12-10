@@ -70,6 +70,12 @@ The tool needs no subagent host and no `PI_SUBAGENT_*` variable. The sb board sh
 
 ## Tracker writes
 
+Name people in tracker comments by their tracker display name (login on GitHub and GitLab), not by a session nickname such as 「老闆」, “the boss”, or “the user”.
+For the current user, `start` and `pickup` return `currentUserDisplayName` when known: ttt's `local.toon` selects the `current_user` key in `config.toon`'s `users` table.
+Use that entry's `login` on GitHub and GitLab, and `displayName` on Linear, Trello, and local boards.
+Use `ttt config paths --json` on ttt 3.21+ to locate these files; older versions keep them in `.ttt`.
+If there is no single configured name, verify the person on the tracker or describe the pending action without attributing it.
+
 Whoever owns the ticket's todo runs `team_work start`. A coordinator that dispatches one worker per ticket starts each ticket itself, adds the todo from the seed, and puts the handoff in the worker's brief; the worker neither runs `start` nor claims again.
 
 Every claim, comment, and close goes through ttt, which checks the source first and reads its own writes back; `gh issue`, `glab issue`, and tracker APIs skip those checks.

@@ -27,6 +27,10 @@ Run pi in the project checkout. Use `setup` to create a ttt workspace or finish 
 - `pickup`: Read the latest declaration and handoff, and check its head and reviewed head against the remote branch, without claiming the ticket.
 - `close`: Complete a standalone ticket, or close its work order after merge from the checkout that owns the order.
 
+Name people in ticket comments by their tracker display name (login on GitHub and GitLab).
+`start` and `pickup` return `currentUserDisplayName` when the workspace identifies one person.
+`handoff`, `declare`, and `close` reject text containing “the boss” or 「老闆」 before previewing or posting it.
+
 ## Status and decisions
 
 Pi's footer and the agent prompt show the tracker and target, your account, tickets in progress, and label status where applicable. Without a workspace, the line shows the setup state or saved decision.
