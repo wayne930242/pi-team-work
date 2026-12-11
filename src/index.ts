@@ -23,6 +23,7 @@ import { overrideName, resolveProject, sessionEnv, workspaceDir } from "./projec
 import { createPathsCache } from "./paths.ts";
 import { readWorkspace } from "./status.ts";
 import { checkTrackerComment } from "./tracker-comment.ts";
+import { notify } from "./pool-events.ts";
 import { registerPrompt } from "./prompt.ts";
 import { type Capabilities, checkCapabilities, createTtt, REQUIRED_TTT, type Runner, spawnRunner, TeamWorkRefusal, type Ttt } from "./ttt.ts";
 
@@ -154,6 +155,7 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 						};
 						await checkTrackerComment(params, currentName);
 						result = await ticketAction(params, createTtt(runner, env, ctx.cwd, signal), ctx.cwd, ui, signal);
+						notify(pi.events, ctx.sessionManager.getSessionId(), ctx.cwd, params, result);
 						if (params.action === "start" || params.action === "pickup") {
 							const name = await currentName();
 							if (name) {

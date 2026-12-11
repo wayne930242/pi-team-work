@@ -47,6 +47,7 @@ export function capsToon(overrides: Record<string, unknown> = {}): string {
 export const CAPS: Rule = { match: ["capabilities", "--toon"], stdout: capsToon() };
 
 export interface TicketFields {
+	priority?: number;
 	id?: string;
 	title?: string;
 	status?: string;
@@ -64,6 +65,7 @@ export function showToon(ticket: TicketFields = {}, handoffs: Record<string, unk
 			title: ticket.title ?? "Fix the dice roller",
 			status: ticket.status ?? "Open",
 			state: ticket.state ?? "open",
+			...(ticket.priority !== undefined ? {priority: ticket.priority} : {}),
 			labels: [],
 			assignees: ticket.assignees ?? [],
 			url: "https://github.com/wayne930242/skald/issues/42",
@@ -139,6 +141,7 @@ export interface Fired {
 }
 
 export interface Pi {
+	on(channel: string, fn: (payload: Record<string, unknown>) => void): void;
 	tool: ToolDefinition;
 	/** Every event subscription the extension made. */
 	subscriptions: string[];
@@ -165,13 +168,22 @@ export function loadPi(env: NodeJS.ProcessEnv, extension = createTeamWork({ env 
 	const confirms: { title: string; message: string }[] = [];
 	const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
 	const record = (kind: string) => (name: string) => subscriptions.push(`${kind}:${name}`);
+	const listeners = new Map<string, Set<(p: Record<string, unknown>) => void>>();
+	const bus = {
+		on(name: string, fn: (p: Record<string, unknown>) => void) {
+			const subs = listeners.get(name) ?? new Set();
+			subs.add(fn); listeners.set(name, subs);
+			return () => subs.delete(fn);
+		},
+		emit(name: string, payload: Record<string, unknown>) { for (const fn of listeners.get(name) ?? []) fn(payload); },
+	};
 	const pi = {
 		registerTool: (definition: ToolDefinition) => tools.push(definition),
 		on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => {
 			subscriptions.push(`on:${name}`);
 			handlers.set(name, [...(handlers.get(name) ?? []), handler]);
 		},
-		events: { on: record("events.on"), emit: () => {} },
+		events: { on(name: string, fn: (p: Record<string, unknown>) => void) { record("events.on")(name); return bus.on(name, fn); }, emit: bus.emit },
 		registerCommand: record("command"),
 		registerShortcut: record("shortcut"),
 		registerFlag: record("flag"),
@@ -182,6 +194,7 @@ export function loadPi(env: NodeJS.ProcessEnv, extension = createTeamWork({ env 
 	assert.ok(tool, "the extension registered no tool");
 	return {
 		tool,
+		on: bus.on,
 		subscriptions,
 		tools: tools.map((t) => t.name),
 		confirms,
@@ -204,6 +217,7 @@ export function loadPi(env: NodeJS.ProcessEnv, extension = createTeamWork({ env 
 		async call(params, ui = {}) {
 			const ctx = {
 				cwd: ui.cwd ?? tmpdir(),
+				sessionManager: { getSessionId: () => "session-1" },
 				hasUI: ui.hasUI ?? true,
 				ui: {
 					confirm: async (title: string, message: string) => {

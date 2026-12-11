@@ -29,7 +29,12 @@ export interface Handoff {
 	released?: boolean;
 }
 
+export function isPriority(value: unknown): value is number {
+	return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 4;
+}
+
 export interface TicketInfo {
+	priority?: number;
 	id: string;
 	ticketSource?: string;
 	title: string;
@@ -114,6 +119,7 @@ export function parseTicketDoc(raw: string): TicketDoc | undefined {
 			id: t.id as string,
 			...(typeof provider === "string" && provider ? { ticketSource: provider } : {}),
 			title: text(t.title),
+			...(isPriority(t.priority) ? {priority: t.priority} : {}),
 			status: text(t.status),
 			state: text(t.state),
 			labels: list(t.labels),
@@ -141,7 +147,7 @@ export async function readTicket(ttt: Ttt, ticket: string): Promise<TicketDoc> {
 export function describeTicket(t: TicketInfo): string {
 	const assignees = t.assignees.length > 0 ? t.assignees.join(", ") : "nobody";
 	const labels = t.labels.length > 0 ? ` | labels: ${t.labels.join(", ")}` : "";
-	return [`${t.id}: ${t.title}`, `status: ${t.status} (${t.state}) | assigned: ${assignees}${labels}`, ...(t.url ? [t.url] : [])].join("\n");
+	return [`${t.id}: ${t.title}`, `status: ${t.status} (${t.state})${t.priority !== undefined ? ` | priority: ${t.priority}` : ""} | assigned: ${assignees}${labels}`, ...(t.url ? [t.url] : [])].join("\n");
 }
 
 export function describeHandoff(h: Handoff): string {

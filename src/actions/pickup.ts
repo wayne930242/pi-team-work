@@ -23,11 +23,11 @@ export async function pickup(ttt: Ttt, params: PickupParams): Promise<ActionResu
 	const riskLines = doc.risk ? [`risk: ${doc.risk}`] : params.readsRisk ? [] : ["This ttt cannot report worker risk; use a build with the risk-declaration capability to check it."];
 	const index = await commentIndex(ttt, doc, params.nativeIndex);
 	const summary = [describeTicket(doc.ticket), ...riskLines, "", describeIndex(id, index)].join("\n");
-	const risk = doc.risk ? { risk: doc.risk } : {};
+	const fields = { ...(doc.risk ? { risk: doc.risk } : {}), ...(doc.ticket.priority !== undefined ? { priority: doc.ticket.priority } : {}) };
 	if (!latest) {
 		return {
 			text: `${summary}\n\n${id} has no handoff to pick up: start from the ticket itself.`,
-			details: { action: "pickup", ticket: id, ...risk, commentIndex: index, handoff: null },
+			details: { action: "pickup", ticket: id, ...fields, commentIndex: index, handoff: null },
 		};
 	}
 	const branch: BranchState = await fetchBranch(ttt, latest.branch);
@@ -51,7 +51,7 @@ export async function pickup(ttt: Ttt, params: PickupParams): Promise<ActionResu
 		details: {
 			action: "pickup",
 			ticket: id,
-			...risk,
+			...fields,
 			commentIndex: index,
 			handoff: latest,
 			branch: branch.kind === "gone" ? { name: latest.branch, gone: true } : { name: latest.branch, tip: branch.tip },

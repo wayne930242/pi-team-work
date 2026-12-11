@@ -75,6 +75,6 @@ export async function start(ttt: Ttt, params: StartParams, workspaceSource?: str
 	].join("\n");
 	return {
 		text,
-		details: { action: "start", ticket: id, claimed: true, commentIndex: index, ...(params.order ? { order: params.order } : {}), handoff: latest ?? null, todoSeed: seed },
+		details: { action: "start", ticket: id, title: doc.ticket.title, ...(doc.ticket.priority !== undefined ? {priority:doc.ticket.priority} : {}), claimed: true, commentIndex: index, ...(params.order ? { order: params.order } : {}), handoff: latest ?? null, todoSeed: seed },
 	};
 }

@@ -73,6 +73,7 @@ Never pass a token value in any argument. Creating labels needs ttt 3.20.0; on a
 - When the ticket rides a work order, the order's current writer closes it after the merge (`ttt order close`, through `close` with `mergedSha`); normally that is the integrator. A copy that handed the order off refuses and names who wrote last; the coordinator only confirms that the order closed the ticket.
 - A ticket outside any order is closed by the main agent, with `close` and a completion `message` (and `mergedSha` to record the merge commit).
 - The todo panel and the sb board never close tickets. Completing a todo leaves the ticket open.
+- Closing a ticket through `team_work` notifies the shared pool and wakes agents waiting on that ticket.
 
 ## Refusals
 
