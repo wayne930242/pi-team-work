@@ -42,7 +42,7 @@ pi install npm:pi-team-work
 
 ## 共用工作池（選用）
 
-若 ttt 回傳的任務資料包含優先序，`start` 和 `pickup` 都會顯示。
+`ttt show <id> --remote --toon` 回傳 `ticket.priority` 時，`start` 和 `pickup` 才會顯示優先序；ttt 4.2.0 尚未提供這個欄位。
 若要使用 pi-straw-boss 的共用工作池，請安裝支援這項功能的 pi-straw-boss 和 ttt 4.2.0 以上版本（`npm install -g team-toon-tack@^4.2.0`）。
 若 `ttt capabilities --toon` 缺少 `work-store` 或 `create-item`，一般的 `team_work` 操作仍可使用；工作池的請求會遭拒，回覆會列出已安裝的 ttt 版本。
 

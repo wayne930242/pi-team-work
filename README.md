@@ -42,7 +42,7 @@ Name people in ticket comments by their tracker display name (login on GitHub an
 
 ## Shared pool (optional)
 
-`start` and `pickup` show the ticket’s priority when ttt includes it in the ticket document.
+`start` and `pickup` display priority only if `ttt show <id> --remote --toon` returns `ticket.priority`; ttt 4.2.0 omits this field.
 To use the shared pool in pi-straw-boss, install a compatible version of that extension and ttt 4.2.0 or later (`npm install -g team-toon-tack@^4.2.0`).
 If `ttt capabilities --toon` lacks either `work-store` or `create-item`, ordinary `team_work` actions still work, but pool requests return a refusal naming the installed ttt version.
 
