@@ -23,7 +23,7 @@ Run pi in the project checkout. Use `setup` to create a ttt workspace or finish 
 - `labels`: List, create, edit, or bind the workspace's GitHub or GitLab labels.
 - `start`: Read the ticket and its latest handoff, claim it (optionally into a work order), and return a todo seed.
 - `handoff`: Preview an evidence-checked handoff comment and post it after you confirm.
-- `declare`: Preview and confirm a worker’s risk declaration without posting another handoff. Pass `risk` here or on `handoff`: `medium @ <sha40> | scope: checkout totals | signals: two payment routes`. Use the full commit ID. Declare again after every new commit; if review widened the feature, describe that change in `scope`. These writes require ttt 3.23.0 or later, which lists `risk-declaration` in `ttt capabilities --toon`.
+- `declare`: Preview and confirm a worker’s risk declaration without posting another handoff. Pass `risk` here or on `handoff`: `medium @ <sha40> | scope: checkout totals | signals: two payment routes`. Use the full commit ID. pi-team-work uses pi-anchorloop ≥3.15.0 for review and risk re-declaration rules. See the `anchorloop` skill’s **Review** rule and `integrating/playbooks/receive-car.md`, respectively. These writes require ttt 3.23.0 or later, which lists `risk-declaration` in `ttt capabilities --toon`.
 - `pickup`: Read the latest declaration and handoff, and check its head and reviewed head against the remote branch, without claiming the ticket.
 - `comments`: Read a comment in full or list previews, without claiming the ticket or posting anything.
 - `attachments`: Download files from the ticket body and all its comments to the local pi agent directory. This does not change the ticket.

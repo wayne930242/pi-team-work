@@ -23,7 +23,7 @@ pi install npm:pi-team-work
 - `labels`：列出、新增、編輯或綁定工作區的 GitHub 或 GitLab 標籤。
 - `start`：讀取任務和最新交接，認領任務（可納入工單），並回傳建立待辦項目所需的資料。
 - `handoff`：預覽已核對驗證資料的交接留言，確認後才張貼。
-- `declare`：預覽並確認工作者的風險申報，不必為此再貼一份交接。`declare` 和 `handoff` 都接受 `risk`，例如 `medium @ <sha40> | scope: 結帳金額 | signals: 兩條付款路由`。請填入完整的提交識別碼。每次新增提交都要補申報；若審查後擴大功能，請在 `scope` 寫明。申報需要 ttt 3.23.0 以上，它的 `ttt capabilities --toon` 會列出 `risk-declaration`。
+- `declare`：預覽並確認工作者的風險申報，不必為此再貼一份交接。`declare` 和 `handoff` 都接受 `risk`，例如 `medium @ <sha40> | scope: 結帳金額 | signals: 兩條付款路由`。請填入完整的提交識別碼。pi-team-work 採用 pi-anchorloop 3.15.0 以上版本的規則：程式碼審查看 `anchorloop` 技能的 **Review** 一節，風險補申報看 `integrating/playbooks/receive-car.md`。申報需要 ttt 3.23.0 以上，它的 `ttt capabilities --toon` 會列出 `risk-declaration`。
 - `pickup`：讀取最新申報和交接，比對交接與審查所記錄的提交是否仍是遠端分支的最新提交，不認領任務。
 - `comments`：閱讀單則留言全文或列出留言摘要，不會認領任務或張貼留言。
 - `attachments`：將任務內文和所有留言的附件下載到本機 pi 代理目錄，不更動任務。
