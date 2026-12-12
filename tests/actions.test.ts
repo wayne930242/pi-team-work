@@ -34,6 +34,20 @@ test("start reads the ticket, claims it, and returns the latest handoff and a to
 	});
 });
 
+test("start and pickup keep a reported priority, including zero, and do not invent an absent one", async () => {
+	for (const priority of [0, 2, 4, undefined, 5, 1.5]) {
+		const fake = fakeTtt([CAPS, { match: ["show"], stdout: showToon({ priority }) }, { match: ["claim"] }]);
+		const pi = loadPi(fake.env);
+		for (const action of ["pickup", "start"]) {
+			const { details, text } = await pi.call({ action, ticket: "42" }, { cwd: fake.dir });
+			const expected = priority === 0 || priority === 2 || priority === 4 ? priority : undefined;
+			assert.equal(details.priority, expected);
+			if (expected === undefined) assert.doesNotMatch(text, /priority:/);
+			else assert.ok(text.includes(`priority: ${expected}`));
+		}
+	}
+});
+
 test("start binds the todo to the tracker named by ttt", async () => {
 	const caps = { ...CAPS, stdout: capsToon({ workspace: { source: "local" } }) };
 	const fake = fakeTtt([caps, { match: ["show"], stdout: fixture("show-skald-42.toon") }, { match: ["claim"], stdout: "Claimed" }]);

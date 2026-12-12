@@ -8,14 +8,14 @@ import { CAPS, capsToon, fakeTtt, loadPi, showToon } from "./helpers.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-test("the package registers one tool, team_work, and only the read-only prompt hook: no command or shortcut", () => {
+test("one tool, the read-only prompt hook and two explicit pool requests; no command or shortcut", () => {
 	const pi = loadPi({}, extension);
 	assert.deepEqual(pi.tools, [TOOL_NAME]);
-	assert.deepEqual(pi.subscriptions, ["on:before_agent_start"]);
+	assert.deepEqual(pi.subscriptions.sort(), ["events.on:teamwork:create", "events.on:teamwork:start", "on:before_agent_start"]);
 	assert.equal(pi.tool.description, DESCRIPTION);
 });
 
-test("only src/prompt.ts subscribes to a pi event, and it can run nothing but `ttt --version` and `ttt config paths`", () => {
+test("only prompt.ts handles session events; only seam.ts answers the two pool requests", () => {
 	const files = (dir: string): string[] =>
 		readdirSync(join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith(".ts") ? [join(dir, e.name)] : []));
 	for (const file of files("src")) {
@@ -23,6 +23,11 @@ test("only src/prompt.ts subscribes to a pi event, and it can run nothing but `t
 		if (file === join("src", "prompt.ts")) {
 			assert.deepEqual([...source.matchAll(/\bpi\.on\(\s*"([a-z_]+)"/g)].map((m) => m[1]), ["before_agent_start"]);
 			assert.doesNotMatch(source, /^import (?!type )[^;]*from "\.\/(ttt|actions\/[a-z]+)\.ts"/m, "the prompt hook imports no runner or action, only types");
+			continue;
+		}
+		if (file === join("src", "seam.ts")) {
+			assert.doesNotMatch(source, /\bpi\.on\s*\(/);
+			assert.deepEqual([...source.matchAll(/\bpi\.events\.on\(\s*"([^"]+)"/g)].map((m) => m[1]).sort(), ["teamwork:create", "teamwork:start"]);
 			continue;
 		}
 		if (file === join("src", "paths.ts")) {

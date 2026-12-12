@@ -65,7 +65,7 @@ export function showToon(ticket: TicketFields = {}, handoffs: Record<string, unk
 			title: ticket.title ?? "Fix the dice roller",
 			status: ticket.status ?? "Open",
 			state: ticket.state ?? "open",
-			...(ticket.priority !== undefined ? {priority: ticket.priority} : {}),
+			...(ticket.priority !== undefined ? { priority: ticket.priority } : {}),
 			labels: [],
 			assignees: ticket.assignees ?? [],
 			url: "https://github.com/wayne930242/skald/issues/42",
@@ -142,6 +142,7 @@ export interface Fired {
 
 export interface Pi {
 	on(channel: string, fn: (payload: Record<string, unknown>) => void): void;
+	emit(channel: string, payload: Record<string, unknown>): void;
 	tool: ToolDefinition;
 	/** Every event subscription the extension made. */
 	subscriptions: string[];
@@ -195,6 +196,7 @@ export function loadPi(env: NodeJS.ProcessEnv, extension = createTeamWork({ env 
 	return {
 		tool,
 		on: bus.on,
+		emit: bus.emit,
 		subscriptions,
 		tools: tools.map((t) => t.name),
 		confirms,
