@@ -76,11 +76,11 @@ test("a pool start uses the same claim check and honors a replaced out", async (
 
 test("pool start runs start with the request session, cwd and override, returning just its todo seed", async () => {
 	const { pi, calls, argv } = setup({ env: { TTT_BIN: "custom-ttt", LINEAR_TOON_DIR: "board" } });
-	assert.deepEqual(calls, []);
+	assert.equal(calls.length, 0);
 	const seen: unknown[] = [];
 	pi.on("teamwork:claiming", ({ out, ...fields }) => { seen.push([fields, argv().at(-1)?.[0]]); });
-	const slot = { ...start };
-	const reply = request(pi, "start", slot);
+	const reply = request(pi, "start", start);
+	assert.equal(calls.length, 0, "the listener reserves the slot before starting any I/O");
 	assert.deepEqual(await reply, { ok: true, seed: {
 		metadata: { ticket: "SKALD-42", ticketSource: "linear" },
 		subject: "SKALD-42: Fix the dice roller",
