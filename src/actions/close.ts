@@ -88,7 +88,7 @@ export async function close(ttt: Ttt, params: CloseParams): Promise<ActionResult
 	if (order) {
 		if (order.handedOff) {
 			throw new TeamWorkRefusal(
-				`Work order ${order.id} holds ${id}, and this copy of it is read-only: ${order.handedOff.by} handed it off at ${order.handedOff.at}. The order's writer is the copy that imported that handoff (normally the integrator); it closes ${id} with \`ttt order close ${order.id} --merged <sha>\` after the merge. Do not close it from here.`,
+				`Work order ${order.id} holds ${id}, and this copy of it is read-only: ${order.handedOff.by} handed it off at ${order.handedOff.at}. The order's writer is the copy that imported that handoff; close ${id} from that copy with \`ttt order close ${order.id} --merged <sha>\`.`,
 			);
 		}
 		if (!params.mergedSha) {

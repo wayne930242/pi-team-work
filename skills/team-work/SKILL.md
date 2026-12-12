@@ -14,9 +14,9 @@ It needs ttt 3.18.0 or later; every action checks first and refuses on an older 
 ## Working a ticket
 
 1. **`start`**: reads the ticket at its source with its latest handoff, then claims it with `ttt claim`. Pass `order: "auto"` (with `project` when needed) or an order id when the ticket rides a train batch. The result carries a todo seed: add it with your todo tool and replace the anchor placeholder with the check that proves the ticket done. `start` writes no todo itself.
-2. **`pickup`**: read-only. Before starting a ticket someone else worked on, read its latest handoff and whether its `head` and `reviewedHead` are still `origin/<branch>`. When commits came after the reviewed head, the review no longer covers the branch: review again before merging. Pickup claims nothing; run `start` to claim.
+2. **`pickup`**: read-only. Before starting a ticket someone else worked on, read its latest handoff and whether its `head` and `reviewedHead` are still `origin/<branch>`. For changes since `reviewedHead`, use anchorloop’s **Review** rule to determine what needs re-checking. Pickup claims nothing; run `start` to claim.
 3. **`handoff`**: when you stop before the ticket is done (end of session, another machine or person continues), leave a handoff. ttt verifies every value and builds the comment; the user sees it and it posts only when they confirm. Pass `release: true` when someone else should be able to claim next. Without a UI, the preview comes back and nothing posts: show it to the user.
-4. **`close`**: after the work merged. See the closer rule below.
+4. **`close`**: after the work merged. See **Ticket closer** below.
 
 The usual order: `pickup` (when there is a handoff), `start`, read the comments, work, then `handoff` or `close`.
 
@@ -65,12 +65,12 @@ Never pass a token value in any argument. Creating labels needs ttt 3.20.0; on a
 - A handoff holds only what ttt verified: `head` is `origin/<branch>` after a fetch, `reviewedHead` and each test run's `sha` are that head or its ancestors, `pr` is an open pull request of the branch, `order` is a local order holding the ticket. Push the branch before the handoff.
 - Pass only runs you ran and verdicts you received in this session, each with the commit it covered. What a transcript or an earlier session claimed stays out: the next session cannot check it.
 - `next` is one line: the one next step. Each blocker is one line.
-- A handoff with the same ticket, head, next step, and risk posts once. When reporting functional risk, pass `risk`: `<light|medium|heavy> @ <sha40> | scope: <what changes and for whom> | signals: <signal>; <signal>`. Judge the reach of the change, not just the diff size. After any new commit, use `declare` with the new head; if review widened the feature, update `scope`. The user confirms the exact preview. `pickup` reads the newest trusted declaration, including a standalone one.
+- A handoff with the same ticket, head, next step, and risk posts once. When reporting functional risk, pass `risk`: `<light|medium|heavy> @ <sha40> | scope: <what changes and for whom> | signals: <signal>; <signal>`. For declarations and updates, follow `integrating/playbooks/receive-car.md`; `declare` posts the preview only after user confirmation. `pickup` reads the newest trusted declaration, including a standalone one.
 - A handoff block counts only when its comment's author is the block's `by`; ttt ignores any other, so a block someone pasted cannot steer the next session.
 
-## The closer rule
+## Ticket closer
 
-- When the ticket rides a work order, the order's current writer closes it after the merge (`ttt order close`, through `close` with `mergedSha`); normally that is the integrator. A copy that handed the order off refuses and names who wrote last; the coordinator only confirms that the order closed the ticket.
+- For a work order, `integrating`’s Handoff route designates the order’s current writer as ticket closer: `close` with `mergedSha` runs `ttt order close`. A copy that handed off the order refuses and identifies the handoff.
 - A ticket outside any order is closed by the main agent, with `close` and a completion `message` (and `mergedSha` to record the merge commit).
 - The todo panel and the sb board never close tickets. Completing a todo leaves the ticket open.
 - Closing a ticket through `team_work` notifies the shared pool and wakes agents waiting on that ticket.
