@@ -1,9 +1,9 @@
 /**
  * pi-team-work: one tool, `team_work`, that sets a project up for ticket
  * tracking and starts, hands off, picks up, and closes tracker tickets
- * through ttt (team-toon-tack). Its one event handler, the prompt hook in
- * prompt.ts, only reads local files: a todo replay, a compaction, or any
- * session event can never post or write. A comment is written only by the
+ * through ttt (team-toon-tack). Only explicit requests from the shared pool
+ * can start a ticket or create one outside the tool. The session prompt hook
+ * only reads local files. A comment is written only by the
  * handoff or declare action, and setup and label writes run only after the user
  * confirmed them in the same call. It needs neither sb nor a subagent host.
  */
@@ -16,14 +16,13 @@ import { type Confirmer, declare, handoff } from "./actions/handoff.ts";
 import { labels } from "./actions/labels.ts";
 import { pickup } from "./actions/pickup.ts";
 import { decline, forget, LABELS_TTT, setup } from "./actions/setup.ts";
-import { start } from "./actions/start.ts";
 import type { ActionResult } from "./actions/types.ts";
 import { Params, type TeamWorkParams } from "./params.ts";
 import { overrideName, resolveProject, sessionEnv, workspaceDir } from "./project.ts";
 import { createPathsCache } from "./paths.ts";
 import { readWorkspace } from "./status.ts";
 import { checkTrackerComment } from "./tracker-comment.ts";
-import { notify } from "./pool-events.ts";
+import { registerSeam, startForSession } from "./seam.ts";
 import { registerPrompt } from "./prompt.ts";
 import { type Capabilities, checkCapabilities, createTtt, REQUIRED_TTT, type Runner, spawnRunner, TeamWorkRefusal, type Ttt } from "./ttt.ts";
 
@@ -67,19 +66,21 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 	// Checked once per workspace folder in this session; a refusal is not kept, so an upgrade takes effect at once.
 	const checked = new Map<string, Capabilities>();
 
-	async function ticketAction(params: TeamWorkParams, ttt: Ttt, cwd: string, ui: Confirmer, signal?: AbortSignal): Promise<ActionResult> {
+	async function ticketAction(params: TeamWorkParams, ttt: Ttt, pi: ExtensionAPI, sessionId: string, ui: Confirmer, signal?: AbortSignal): Promise<ActionResult> {
 		required(params, ["ticket"]);
 		const ticket = params.ticket ?? "";
-		if (!checked.has(cwd)) checked.set(cwd, await checkCapabilities(ttt));
-		const features = checked.get(cwd)?.features ?? [];
+		const { cwd } = ttt;
+		const caps = checked.get(cwd) ?? await checkCapabilities(ttt);
+		checked.set(cwd, caps);
+		const { features } = caps;
 		const nativeIndex = features.includes("comment-read");
-		if ((params.action === "declare" || (params.action === "handoff" && params.risk !== undefined)) && !checked.get(cwd)?.features.includes("risk-declaration")) {
+		if ((params.action === "declare" || (params.action === "handoff" && params.risk !== undefined)) && !features.includes("risk-declaration")) {
 			checked.delete(cwd);
 			throw new TeamWorkRefusal("This ttt lacks risk-declaration. Install a ttt build with that feature before submitting a worker's risk; nothing posted.");
 		}
 		switch (params.action) {
 			case "start":
-				return start(ttt, { ...params, ticket }, checked.get(cwd)?.workspace?.source, nativeIndex);
+				return startForSession(ttt, { ...params, ticket }, caps, { events: pi.events, sessionId });
 			case "handoff":
 				required(params, ["branch", "head", "next"]);
 				return handoff(ttt, { ...params, ticket, branch: params.branch ?? "", head: params.head ?? "", next: params.next ?? "" }, ui, signal);
@@ -106,6 +107,7 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 		// One cache for the status line; a setup that ran clears it, so the next turn reads the new layout.
 		const paths = createPathsCache(runner);
 		registerPrompt(pi, baseEnv, paths);
+		registerSeam(pi, runner, baseEnv);
 		pi.registerTool({
 			name: TOOL_NAME,
 			label: "Team Work",
@@ -129,7 +131,10 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 							ui,
 							...(via ? { workspaceVia: via } : {}),
 						});
-						if (result.details.ran === true) paths.clear();
+						if (result.details.ran === true) {
+							paths.clear();
+							checked.clear();
+						}
 						break;
 					case "decline":
 						result = await decline(project);
@@ -154,8 +159,7 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 							return readWorkspace(ws.dir, files)?.currentUserDisplayName;
 						};
 						await checkTrackerComment(params, currentName);
-						result = await ticketAction(params, createTtt(runner, env, ctx.cwd, signal), ctx.cwd, ui, signal);
-						notify(pi.events, ctx.sessionManager.getSessionId(), ctx.cwd, params, result);
+						result = await ticketAction(params, createTtt(runner, env, ctx.cwd, signal), pi, ctx.sessionManager.getSessionId(), ui, signal);
 						if (params.action === "start" || params.action === "pickup") {
 							const name = await currentName();
 							if (name) {

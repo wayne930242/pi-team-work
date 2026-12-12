@@ -40,6 +40,18 @@ Name people in ticket comments by their tracker display name (login on GitHub an
 `start` and `pickup` return `currentUserDisplayName` when the workspace identifies one person.
 `handoff`, `declare`, and `close` reject text containing “the boss” or 「老闆」 before previewing or posting it.
 
+## Shared pool (optional)
+
+`start` and `pickup` show the ticket’s priority when ttt includes it in the ticket document.
+To use the shared pool in pi-straw-boss, install a compatible version of that extension and ttt 4.2.0 or later (`npm install -g team-toon-tack@^4.2.0`).
+If `ttt capabilities --toon` lacks either `work-store` or `create-item`, ordinary `team_work` actions still work, but pool requests return a refusal naming the installed ttt version.
+
+Whether a claim starts in `team_work` or the pool, the pool can refuse it before `ttt claim` runs if another session on this computer holds the ticket.
+When the pool promotes an item, `ttt create --item` uses its title and body and keeps the item ID, so existing waits still work.
+pi-team-work passes the current user’s key if the workspace identifies one user, and the pool’s priority unless the source reports `priorities: false` (GitHub and GitLab).
+It never retries a refused claim or creation.
+The pool reads changes, including ticket closures, from the work store.
+
 ## Status and decisions
 
 Pi's footer and the agent prompt show the tracker and target, your account, tickets in progress, and label status where applicable. Without a workspace, the line shows the setup state or saved decision.

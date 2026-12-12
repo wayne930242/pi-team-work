@@ -5,7 +5,7 @@
  */
 
 import { decode } from "@toon-format/toon";
-import { TeamWorkRefusal, type Ttt } from "./ttt.ts";
+import { isRecord, TeamWorkRefusal, type Ttt } from "./ttt.ts";
 
 export interface HandoffTest {
 	command: string;
@@ -66,10 +66,6 @@ export interface TicketDoc {
 	handoffs: Handoff[];
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 const text = (value: unknown) => (typeof value === "string" ? value : value === null || value === undefined ? "" : String(value));
 const list = (value: unknown) => (Array.isArray(value) ? value.map(text) : []);
 
@@ -119,7 +115,7 @@ export function parseTicketDoc(raw: string): TicketDoc | undefined {
 			id: t.id as string,
 			...(typeof provider === "string" && provider ? { ticketSource: provider } : {}),
 			title: text(t.title),
-			...(isPriority(t.priority) ? {priority: t.priority} : {}),
+			...(isPriority(t.priority) ? { priority: t.priority } : {}),
 			status: text(t.status),
 			state: text(t.state),
 			labels: list(t.labels),
@@ -147,7 +143,8 @@ export async function readTicket(ttt: Ttt, ticket: string): Promise<TicketDoc> {
 export function describeTicket(t: TicketInfo): string {
 	const assignees = t.assignees.length > 0 ? t.assignees.join(", ") : "nobody";
 	const labels = t.labels.length > 0 ? ` | labels: ${t.labels.join(", ")}` : "";
-	return [`${t.id}: ${t.title}`, `status: ${t.status} (${t.state})${t.priority !== undefined ? ` | priority: ${t.priority}` : ""} | assigned: ${assignees}${labels}`, ...(t.url ? [t.url] : [])].join("\n");
+	const priority = t.priority !== undefined ? ` | priority: ${t.priority}` : "";
+	return [`${t.id}: ${t.title}`, `status: ${t.status} (${t.state})${priority} | assigned: ${assignees}${labels}`, ...(t.url ? [t.url] : [])].join("\n");
 }
 
 export function describeHandoff(h: Handoff): string {

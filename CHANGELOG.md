@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0
+
+- With `work-store` and `create-item` (ttt 4.2.0), the shared pool can refuse a claim before `ttt claim`, claim a ticket through `start`, or create a ticket from an existing item without changing its ID.
+  Creation omits `-p` only when the source reports `priorities: false`, as GitHub and GitLab do.
+- `start` and `pickup` show priority when ttt supplies it.
+  Ordinary actions still support ttt 3.18.0 or later.
+
+- ttt 提供 `work-store` 和 `create-item`（4.2.0 版）時，共用工作池可在 `ttt claim` 執行前拒絕認領、透過 `start` 認領任務，或用既有項目建立任務並保留項目 ID。
+  只有來源回報 `priorities: false`（如 GitHub 和 GitLab）時，建票才會省略 `-p`。
+- 若 ttt 提供優先序，`start` 和 `pickup` 都會顯示。
+  一般操作仍支援 ttt 3.18.0 以上版本。
+
 ## 0.6.1
 
 - The skill and tool texts follow the anchorloop work contract: the re-review after a pickup and the risk re-declaration follow pi-anchorloop 3.15.0 (`Review`, `integrating/playbooks/receive-car.md`), and the ticket closer is the work order's current writer, as anchorloop's Handoff route names. No behaviour change.

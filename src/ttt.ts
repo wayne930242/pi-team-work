@@ -9,6 +9,7 @@ import { decode } from "@toon-format/toon";
 
 export const REQUIRED_TTT = "3.18.0";
 export const REQUIRED_FEATURES = ["show-toon", "handoff"] as const;
+export const POOL_FEATURES = ["work-store", "create-item"] as const;
 export const UPGRADE = `npm i -g team-toon-tack@^${REQUIRED_TTT}`;
 
 /** A refusal the agent should read and act on; nothing was written past the step it names. */
@@ -94,7 +95,7 @@ export function compareVersions(a: string, b: string): number {
 	return x.pre ? -1 : 1;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

@@ -7,7 +7,7 @@
 
 import { commentIndex, describeIndex } from "../comments.ts";
 import { describeHandoff, describeTicket, type Handoff, readTicket, type TicketInfo } from "../ticket.ts";
-import { TeamWorkRefusal, type Ttt } from "../ttt.ts";
+import { type Capabilities, TeamWorkRefusal, type Ttt } from "../ttt.ts";
 import { type ActionResult, tail } from "./types.ts";
 
 export interface StartParams {
@@ -41,12 +41,17 @@ export function todoSeed(ticket: TicketInfo, handoff: Handoff | undefined, works
 	};
 }
 
-export async function start(ttt: Ttt, params: StartParams, workspaceSource?: string, nativeIndex = false): Promise<ActionResult> {
+interface StartResult extends ActionResult {
+	details: ActionResult["details"] & { todoSeed: TodoSeed };
+}
+
+export async function start(ttt: Ttt, params: StartParams, caps: Capabilities, beforeClaim: (ticket: string) => void): Promise<StartResult> {
 	if (params.project && !params.order) throw new TeamWorkRefusal("start: project goes with order (order: auto).");
 	const doc = await readTicket(ttt, params.ticket);
 	const id = doc.ticket.id;
-	const index = await commentIndex(ttt, doc, nativeIndex);
+	const index = await commentIndex(ttt, doc, caps.features.includes("comment-read"));
 	const claimArgs = ["claim", id, ...(params.order ? ["--order", params.order] : []), ...(params.project ? ["--project", params.project] : [])];
+	beforeClaim(id);
 	const claim = await ttt.run(claimArgs);
 	const claimOutput = [claim.stdout, claim.stderr].filter((s) => s.trim()).join("\n");
 	if (claim.code !== 0) {
@@ -58,7 +63,7 @@ export async function start(ttt: Ttt, params: StartParams, workspaceSource?: str
 		);
 	}
 	const latest = doc.handoffs[0];
-	const seed = todoSeed(doc.ticket, latest, workspaceSource);
+	const seed = todoSeed(doc.ticket, latest, caps.workspace?.source);
 	const text = [
 		`Claimed ${id}.`,
 		"",
@@ -75,6 +80,10 @@ export async function start(ttt: Ttt, params: StartParams, workspaceSource?: str
 	].join("\n");
 	return {
 		text,
-		details: { action: "start", ticket: id, title: doc.ticket.title, ...(doc.ticket.priority !== undefined ? {priority:doc.ticket.priority} : {}), claimed: true, commentIndex: index, ...(params.order ? { order: params.order } : {}), handoff: latest ?? null, todoSeed: seed },
+		details: {
+			action: "start", ticket: id, title: doc.ticket.title, claimed: true, commentIndex: index,
+			...(doc.ticket.priority !== undefined ? { priority: doc.ticket.priority } : {}),
+			...(params.order ? { order: params.order } : {}), handoff: latest ?? null, todoSeed: seed,
+		},
 	};
 }

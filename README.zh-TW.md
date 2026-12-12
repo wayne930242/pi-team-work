@@ -40,6 +40,18 @@ pi install npm:pi-team-work
 工作區設有單一使用者且能查到名稱時，`start` 和 `pickup` 會在 `currentUserDisplayName` 回傳這個名稱。
 `handoff`、`declare` 和 `close` 的留言若出現「老闆」或「the boss」，工具會拒絕執行，不會預覽或張貼。
 
+## 共用工作池（選用）
+
+若 ttt 回傳的任務資料包含優先序，`start` 和 `pickup` 都會顯示。
+若要使用 pi-straw-boss 的共用工作池，請安裝支援這項功能的 pi-straw-boss 和 ttt 4.2.0 以上版本（`npm install -g team-toon-tack@^4.2.0`）。
+若 `ttt capabilities --toon` 缺少 `work-store` 或 `create-item`，一般的 `team_work` 操作仍可使用；工作池的請求會遭拒，回覆會列出已安裝的 ttt 版本。
+
+若同一台電腦上已有別的工作階段認領任務，無論從 `team_work` 或工作池認領，工作池都能在 `ttt claim` 執行前拒絕請求。
+工作池將項目轉成追蹤任務時，`ttt create --item` 會沿用項目的標題和內文，並保留原本的項目 ID，讓已在等候該項目的工作階段繼續追蹤進度。
+若工作區只設定一位目前使用者，pi-team-work 會用該使用者的代號指派任務；除非來源回報 `priorities: false`（GitHub 和 GitLab），否則也會傳入工作池的優先序。
+認領或建立任務遭拒時，pi-team-work 不會重試。
+工作池會從共用的工作紀錄讀取任務狀態，包括任務是否已結束。
+
 ## 狀態與追蹤決定
 
 Pi 的頁尾和代理提示會顯示追蹤來源和目標、你的帳號、進行中的任務，以及適用時的標籤狀態。若沒有工作區，則顯示設定狀態或已儲存的決定。

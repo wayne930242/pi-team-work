@@ -73,7 +73,7 @@ Never pass a token value in any argument. Creating labels needs ttt 3.20.0; on a
 - For a work order, `integrating`’s Handoff route designates the order’s current writer as ticket closer: `close` with `mergedSha` runs `ttt order close`. A copy that handed off the order refuses and identifies the handoff.
 - A ticket outside any order is closed by the main agent, with `close` and a completion `message` (and `mergedSha` to record the merge commit).
 - The todo panel and the sb board never close tickets. Completing a todo leaves the ticket open.
-- Closing a ticket through `team_work` notifies the shared pool and wakes agents waiting on that ticket.
+- The shared pool wakes ticket waiters when it reads the closure from the work store.
 
 ## Refusals
 
@@ -88,7 +88,7 @@ Never pass a token value in any argument. Creating labels needs ttt 3.20.0; on a
 
 ## Without sb
 
-The tool needs no subagent host and no `PI_SUBAGENT_*` variable. The sb board shows live presence derived from todos and never holds ticket content; the ticket and its handoff are the record.
+The tool needs no subagent host or `PI_SUBAGENT_*` variable; only pool requests need both `work-store` and `create-item` (ttt 4.2.0).
 
 ## Tracker writes
 
@@ -98,7 +98,7 @@ Use that entry's `login` on GitHub and GitLab, and `displayName` on Linear, Trel
 Use `ttt config paths --json` on ttt 3.21+ to locate these files; older versions keep them in `.ttt`.
 If there is no single configured name, verify the person on the tracker or describe the pending action without attributing it.
 
-Whoever owns the ticket's todo runs `team_work start`. A coordinator that dispatches one worker per ticket starts each ticket itself, adds the todo from the seed, and puts the handoff in the worker's brief; the worker neither runs `start` nor claims again.
+The todo owner runs `team_work start` unless the pool already claimed the ticket through `start`. A coordinator dispatching one worker per ticket claims it, adds the todo from the seed, and passes on the handoff; the worker never claims again.
 
 Every claim, comment, and close goes through ttt, which checks the source first and reads its own writes back; `gh issue`, `glab issue`, and tracker APIs skip those checks.
 A handoff posts only after the user saw and confirmed it.
