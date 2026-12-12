@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- The skill and tool texts follow the anchorloop work contract: the re-review after a pickup and the risk re-declaration follow pi-anchorloop 3.15.0 (`Review`, `integrating/playbooks/receive-car.md`), and the ticket closer is the work order's current writer, as anchorloop's Handoff route names. No behaviour change.
+
 ## 0.6.0
 
 - `start` and `pickup` show an index of the ticket's 10 newest comments (id, author, time, length, preview, a handoff marker that follows ttt's trust rule, and an attachment count 📎) instead of whole bodies.
