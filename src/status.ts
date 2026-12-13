@@ -99,6 +99,8 @@ export function readWorkspace(dir: string, paths: TttPaths = legacyPaths(dir)): 
 		target = str(source === "github" ? forge.repo : forge.project);
 		const labels = isRecord(forge.labels) ? forge.labels : {};
 		missingLabels = (["in_progress", "in_review"] as const).filter((role) => !str(labels[role])).map((role) => role.replace("_", "-"));
+	} else if (source === "itsaplan") {
+		target = isRecord(sourceDoc.itsaplan) ? str(sourceDoc.itsaplan.project) : undefined;
 	} else {
 		const team = (project ? str(project.team) : undefined) ?? str(local.team);
 		const entry = team ? teams[team] : undefined;
@@ -169,6 +171,8 @@ function sourceLabel(source: string): string {
 			return "linear team";
 		case "trello":
 			return "trello board";
+		case "itsaplan":
+			return "itsaplan project";
 		case "github":
 			return "github";
 		case "gitlab":

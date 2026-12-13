@@ -18,12 +18,13 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { readDecision, today, writeDecision } from "../decisions.ts";
+import { ITSAPLAN_KEY_ENV, ITSAPLAN_PROJECT, itsaplanUrl } from "../itsaplan.ts";
 import { candidates, type ExistingLabel, type LabelRole, normalizeColor, propose, readForgeLabels, ROLE_TITLES, sameLabel } from "../labels.ts";
 import type { SetupLabelParam, TeamWorkParams } from "../params.ts";
 import { atLeast, legacyPaths, PATHS_TTT, parsePaths, parseVersion, type TttPaths } from "../paths.ts";
 import { DEFAULT_HOST, describeShared, parseSharedProject, type SharedProject, type SharedSnapshot, sameSnapshot, snapshotShared } from "../shared-project.ts";
 import { type Project, workspaceDir } from "../project.ts";
-import { outputOf, TeamWorkRefusal, type Ttt, UPGRADE } from "../ttt.ts";
+import { outputOf, parseCapabilities, TeamWorkRefusal, type Ttt, UPGRADE } from "../ttt.ts";
 import type { Confirmer } from "./handoff.ts";
 import { type ActionResult, tail } from "./types.ts";
 
@@ -122,7 +123,8 @@ function normalizeValue(name: string, raw: string | undefined): string | undefin
 	return value;
 }
 
-const VALUE_FIELDS = ["user", "team", "repo", "host", "key", "tokenEnv"] as const;
+const ITSAPLAN_FIELDS = ["baseUrl", "apiKeyEnv", "webUrl"] as const;
+const VALUE_FIELDS = ["user", "team", "repo", "host", "key", "tokenEnv", "project", ...ITSAPLAN_FIELDS] as const;
 
 /**
  * Every free-text parameter, trimmed then checked, before anything reads it.
@@ -246,12 +248,6 @@ function requireTrelloKeys(vars: NodeJS.ProcessEnv): void {
 	}
 }
 
-/**
- * Personal setup in a clone whose team shared `.ttt/project.toon`: ttt's
- * personal init, given only who you are and how you authenticate, plus the
- * shared target itself so ttt can pin it as confirmed. No label, key, or share
- * flag: the team's settings are not changed.
- */
 /** ttt before 3.21.1 may take a Linear team or Trello board from project.toon unchecked against the confirmed one. */
 function needsPersonalTeam(source: string, what: string): TeamWorkRefusal {
 	return new TeamWorkRefusal(
@@ -259,6 +255,7 @@ function needsPersonalTeam(source: string, what: string): TeamWorkRefusal {
 	);
 }
 
+/** Personal init pins the shared target for ttt and never changes the team's settings. */
 function planPersonal(params: TeamWorkParams, shared: SharedProject, file: string, vars: NodeJS.ProcessEnv, version: string | undefined): Plan {
 	const fixed = `the shared project in ${file}`;
 	// ttt 3.21.0 checks a forge's repo and host at run time, but on a first personal init it takes a Linear
@@ -291,6 +288,10 @@ function planPersonal(params: TeamWorkParams, shared: SharedProject, file: strin
 		);
 	}
 	if (params.repo || params.host || params.auth || params.tokenEnv) throw new TeamWorkRefusal(`setup: repo, host, auth, and tokenEnv are for GitHub and GitLab, not ${shared.source}. Nothing ran.`);
+	if (shared.source === "itsaplan") {
+		const plan = planItsaplan(params, vars, { project: shared, file });
+		return { ...plan, summary: [...header, ...plan.summary] };
+	}
 	if (params.team && params.team.trim() !== shared.target) {
 		throw new TeamWorkRefusal(`setup: ${file} sets ${describeShared(shared)}; personal setup confirms that target and no other. Nothing ran.`);
 	}
@@ -461,6 +462,55 @@ function planOther(params: TeamWorkParams, env: NodeJS.ProcessEnv, workspace: st
 	return { source, argv, summary, ...(params.team ? { target: params.team } : {}), labels: [], styleAfter: [], json: false };
 }
 
+function planItsaplan(params: TeamWorkParams, vars: NodeJS.ProcessEnv, shared?: { project: Extract<SharedProject, { source: "itsaplan" }>; file: string }): Plan {
+	if (params.labels || params.createLabels) throw new TeamWorkRefusal("setup: labels and createLabels are for GitHub and GitLab, not itsaplan.");
+	if (params.auth || params.tokenEnv) throw new TeamWorkRefusal("setup: auth and tokenEnv are for GitHub and GitLab, not itsaplan.");
+	if (params.repo || params.host || params.key) throw new TeamWorkRefusal("setup: repo and host are for GitHub and GitLab, as is key; these are not itsaplan options.");
+	if (params.team) throw new TeamWorkRefusal("setup: itsaplan uses project (<team>.<KEY>), not team; nothing ran.");
+
+	const givenBase = params.baseUrl === undefined ? undefined : itsaplanUrl("baseUrl", params.baseUrl);
+	const givenWeb = params.webUrl === undefined ? undefined : itsaplanUrl("webUrl", params.webUrl);
+	const fixed = shared?.project;
+	if (shared && fixed && (
+		(givenBase !== undefined && givenBase !== fixed.baseUrl) ||
+		(params.project !== undefined && params.project !== fixed.target) ||
+		(givenWeb !== undefined && givenWeb !== fixed.webUrl)
+	)) throw new TeamWorkRefusal(`setup: ${shared.file} sets ${describeShared(fixed)}; personal setup cannot change it. Nothing ran.`);
+	const baseUrl = fixed?.baseUrl ?? givenBase;
+	const webUrl = fixed?.webUrl ?? givenWeb;
+	const target = fixed?.target ?? params.project;
+	if (!baseUrl) throw new TeamWorkRefusal("setup with itsaplan needs baseUrl (its REST API root); nothing ran.");
+	if (!target || !ITSAPLAN_PROJECT.test(target)) throw new TeamWorkRefusal("setup with itsaplan needs project, the ref <team>.<KEY> (e.g. acme.MKT); nothing ran.");
+
+	const keyEnv = params.apiKeyEnv ?? ITSAPLAN_KEY_ENV;
+	if (!isTokenEnvName(keyEnv) || isCredentialValue(keyEnv, vars)) {
+		throw new TeamWorkRefusal("setup: apiKeyEnv must name an UPPER_CASE environment variable, never hold a key; its input is not shown. Nothing ran.");
+	}
+	if (!vars[keyEnv]?.trim()) {
+		throw new TeamWorkRefusal("setup with itsaplan needs the apiKeyEnv variable (default ITSAPLAN_API_KEY) set in pi's environment. Store the key with your secret tool, never in a tool argument; nothing ran.");
+	}
+
+	return {
+		source: "itsaplan",
+		target,
+		argv: [
+			"init", "--source", "itsaplan", "-y", flag("--base-url", baseUrl), flag("--project", target),
+			...(webUrl && !shared ? [flag("--web-url", webUrl)] : []),
+			...(params.user ? [flag("--user", params.user)] : []),
+			// Pin the confirmed name even when it is the default: ttt could otherwise reuse a previous name.
+			flag("--api-key-env", keyEnv),
+		],
+		summary: [
+			...(shared ? [] : ["Source: itsaplan", `API root: ${baseUrl}`, `Project: ${target}`]),
+			...(webUrl ? [`Web URL: ${webUrl}`] : []),
+			`User: ${params.user ?? "the API key's user"}`,
+			`Auth: ${keyEnv} from the environment`,
+			`Confirming this target lets your ${keyEnv} go to ${new URL(baseUrl).host} for ${target}.`,
+		],
+		labels: [], styleAfter: [], json: false,
+	};
+}
+
 interface InitJson {
 	labels?: Record<string, { name?: string; action?: string } | null>;
 	user?: string;
@@ -565,9 +615,8 @@ export async function setup(raw: TeamWorkParams, deps: SetupDeps): Promise<Actio
 	const pinned: NodeJS.ProcessEnv = { ...deps.env, TOON_DIR: workspace.dir };
 	delete pinned.LINEAR_TOON_DIR;
 	const ttt = deps.ttt(project.checkout, pinned);
-	// Features come from the version: `ttt --version` is offline on every release, while `init --help`
-	// loads .env and prepares Linear OAuth before printing help. Nothing else runs before the confirmation
-	// but `config paths` (3.21+, offline), the forge's label list, and Trello's read-only resolve.
+	// `ttt --version` is offline on every release, while `init --help` loads .env
+	// and prepares Linear OAuth. Before confirmation, only read-only probes run.
 	const version = parseVersion((await ttt.run(["--version"])).stdout);
 	// A team's shared project.toon (always in the workspace itself) fixes source, target, and labels: only the personal parts are asked.
 	const sharedFile = join(workspace.dir, "project.toon");
@@ -579,16 +628,27 @@ export async function setup(raw: TeamWorkParams, deps: SetupDeps): Promise<Actio
 			`setup: this project shares its ttt settings in ${sharedFile}, which needs ttt ≥${PATHS_TTT}. Upgrade with \`${UPGRADE.replace(/@\^[\d.]+/, `@^${PATHS_TTT}`)}\`; nothing ran.`,
 		);
 	}
-	if (!personalOnly && !params.source) throw new TeamWorkRefusal("setup needs source: github, gitlab, linear, trello, or local.");
-	const planned = personalOnly
-		? planPersonal(params, parseSharedProject(snapshot, sharedFile), inside(project.checkout, sharedFile) ?? sharedFile, deps.env, version)
-		: params.source === "github" || params.source === "gitlab"
-			? await planForge(params, project, ttt, version, deps.env)
-			: params.source === "trello"
-				? await planTrello(params, deps.env, ttt, version)
-				: planOther(params, deps.env, workspace.dir);
+	const shared = personalOnly ? parseSharedProject(snapshot, sharedFile) : undefined;
+	const source = shared?.source ?? params.source;
+	if (!source) throw new TeamWorkRefusal("setup needs source: github, gitlab, linear, trello, itsaplan, or local.");
+	if (source !== "itsaplan" && ITSAPLAN_FIELDS.some((field) => params[field] !== undefined)) {
+		throw new TeamWorkRefusal("setup: baseUrl, apiKeyEnv, and webUrl are for itsaplan; nothing ran.");
+	}
+	let planned: Plan | ActionResult;
+	if (shared) planned = planPersonal(params, shared, inside(project.checkout, sharedFile) ?? sharedFile, deps.env, version);
+	else if (source === "github" || source === "gitlab") planned = await planForge(params, project, ttt, version, deps.env);
+	else if (source === "trello") planned = await planTrello(params, deps.env, ttt, version);
+	else if (source === "itsaplan") planned = planItsaplan(params, deps.env);
+	else planned = planOther(params, deps.env, workspace.dir);
 	if (!("argv" in planned)) return planned;
 	const plan = planned;
+	if (plan.source === "itsaplan") {
+		// A build can advertise this source even before a matching release exists.
+		const capabilities = await ttt.run(["capabilities", "--toon"]);
+		if (capabilities.code !== 0 || !parseCapabilities(capabilities.stdout)?.sources.includes("itsaplan")) {
+			throw new TeamWorkRefusal("setup needs a ttt build whose `ttt capabilities --toon` lists itsaplan in sources; nothing ran.");
+		}
+	}
 
 	const paths = await filePaths(ttt, workspace.dir, version);
 	const share = shareChoice(params, version, snapshot, sharedFile);

@@ -2,10 +2,10 @@
 
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
+import { type KnownSource, SOURCES } from "./sanitize.ts";
 
 export const TICKET_ACTIONS = ["start", "handoff", "declare", "pickup", "comments", "attachments", "close"] as const;
 export const PROJECT_ACTIONS = ["setup", "decline", "forget", "labels"] as const;
-export const SOURCES = ["github", "gitlab", "linear", "trello", "local"] as const;
 export const LABEL_OPS = ["list", "create", "edit", "bind"] as const;
 export const BIND_ROLES = ["in-progress", "in-review", "canceled"] as const;
 
@@ -34,7 +34,7 @@ export const Params = Type.Object({
 	order: Type.Optional(
 		Type.String({ description: "start: `auto` or a work order id to claim into. handoff: a local work order that holds the ticket." }),
 	),
-	project: Type.Optional(Type.String({ description: "start: the project for order `auto`." })),
+	project: Type.Optional(Type.String({ description: "start: the project for order `auto`; setup with itsaplan: the project ref, <team>.<KEY> (e.g. acme.MKT)." })),
 	branch: Type.Optional(Type.String({ description: "handoff: the work branch, pushed to origin." })),
 	head: Type.Optional(Type.String({ description: "handoff: the sha origin/<branch> holds." })),
 	risk: Type.Optional(Type.String({ description: "handoff (optional), declare (required): worker's risk at the final head: <light|medium|heavy> @ <sha40> | scope: <who and what changes, up to 160 characters> | signals: <1–6 items, up to 80 characters each, separated by ; >." })),
@@ -52,9 +52,12 @@ export const Params = Type.Object({
 	source: Type.Optional(StringEnum(SOURCES, { description: "setup: the tracker the user chose." })),
 	repo: Type.Optional(Type.String({ description: "setup: the GitHub owner/name or GitLab group/project; default: origin's." })),
 	host: Type.Optional(Type.String({ description: "setup: a GitHub or GitLab host other than github.com or gitlab.com." })),
-	user: Type.Optional(Type.String({ description: "setup: the user's login (forges; default the authenticated one), email (Linear), or name (local)." })),
+	user: Type.Optional(Type.String({ description: "setup: the user's login (forges; default the authenticated one), email (Linear), email or username (It's a Plan; default is the API key's user), or name (local)." })),
 	team: Type.Optional(Type.String({ description: "setup: the local board's key (MP), the Linear team, or the Trello board." })),
 	key: Type.Optional(Type.String({ description: "setup: a forge's ticket key (default the repo name upper-cased)." })),
+	baseUrl: Type.Optional(Type.String({ description: "setup with itsaplan: the REST API root (e.g. https://plan.example.com/api)." })),
+	webUrl: Type.Optional(Type.String({ description: "setup with itsaplan: the web app URL for issue links, if different." })),
+	apiKeyEnv: Type.Optional(Type.String({ description: "setup with itsaplan: the NAME of the environment variable holding the API key (default ITSAPLAN_API_KEY), never the key." })),
 	labels: Type.Optional(
 		Type.Object(
 			{ inProgress: Type.Optional(SetupLabel), inReview: Type.Optional(SetupLabel), canceled: Type.Optional(SetupLabel) },
@@ -103,12 +106,15 @@ export interface TeamWorkParams {
 	release?: boolean;
 	message?: string;
 	mergedSha?: string;
-	source?: (typeof SOURCES)[number];
+	source?: KnownSource;
 	repo?: string;
 	host?: string;
 	user?: string;
 	team?: string;
 	key?: string;
+	baseUrl?: string;
+	webUrl?: string;
+	apiKeyEnv?: string;
 	labels?: { inProgress?: SetupLabelParam; inReview?: SetupLabelParam; canceled?: SetupLabelParam };
 	createLabels?: boolean;
 	shareProject?: boolean;

@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { decode } from "@toon-format/toon";
+import { ITSAPLAN_PROJECT, itsaplanUrl } from "./itsaplan.ts";
 import { type KnownSource, knownSource } from "./sanitize.ts";
 import { TeamWorkRefusal } from "./ttt.ts";
 
@@ -20,7 +21,8 @@ const TEAM_ID = /^[A-Za-z0-9][\w.-]{0,63}$/;
 
 export type SharedProject =
 	| { source: "github" | "gitlab"; host: string; target: string }
-	| { source: Exclude<KnownSource, "github" | "gitlab">; target: string; teamName?: string };
+	| { source: "itsaplan"; target: string; baseUrl: string; webUrl?: string }
+	| { source: Exclude<KnownSource, "github" | "gitlab" | "itsaplan">; target: string; teamName?: string };
 
 export const DEFAULT_HOST: Record<"github" | "gitlab", string> = { github: "github.com", gitlab: "gitlab.com" };
 
@@ -36,6 +38,8 @@ export function describeShared(shared: SharedProject): string {
 			return `linear team ${shared.target}`;
 		case "trello":
 			return `trello board ${shared.target}`;
+		case "itsaplan":
+			return `itsaplan project ${shared.target} at ${shared.baseUrl}`;
 	}
 }
 
@@ -104,6 +108,23 @@ export function parseSharedProject(snapshot: SharedSnapshot, file: string): Shar
 			throw invalid(file, source === "github" ? "bad repo" : "bad project");
 		}
 		return { source, host, target };
+	}
+	if (source === "itsaplan") {
+		const plan = doc.source.itsaplan;
+		if (!isRecord(plan)) throw invalid(file, "no itsaplan settings");
+		const { project, base_url, web_url, key } = plan;
+		if (typeof project !== "string" || !ITSAPLAN_PROJECT.test(project)) throw invalid(file, "bad itsaplan project");
+		if (key !== undefined && (typeof key !== "string" || !/^[A-Z][A-Z0-9]*$/.test(key))) throw invalid(file, "bad itsaplan key");
+		// ttt only accepts the canonical URLs it writes to project.toon.
+		try {
+			if (typeof base_url === "string" && itsaplanUrl("baseUrl", base_url) === base_url &&
+				(web_url === undefined || (typeof web_url === "string" && itsaplanUrl("webUrl", web_url) === web_url))) {
+				return { source, target: project, baseUrl: base_url, ...(web_url === undefined ? {} : { webUrl: web_url }) };
+			}
+		} catch {
+			// Report the shared file, never its rejected URL.
+		}
+		throw invalid(file, "bad itsaplan URL");
 	}
 	const key = doc.team;
 	const team = typeof key === "string" && isRecord(doc.teams) ? doc.teams[key] : undefined;
