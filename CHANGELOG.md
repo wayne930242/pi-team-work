@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- New read-only `claims` action: your tickets that stand still. It lists In Progress tickets without an owner or without work for 3 days, In Review tickets with no car, owner or activity for 7 days, and Done tickets whose own checklist has open boxes. It needs ttt 3.22.0; owners and cars need pi-straw-boss.
+- New `release` action: one ticket from In Progress back to Todo, status only, when its work stood in pi-straw-boss's pool for a day and nobody has it. Anything that cannot be read keeps the ticket as it is.
+- `pickup` returns the todo seed, so a ticket can go on a list without a claim.
+- `start` and `pickup` say when and why work was given back to the pool. `start` also names tickets this session claimed before that have no worker and no car.
+- `start`, `pickup` and `claims` run `ttt sync` once a day per project when ttt lists `work-store`.
+
+- 新增唯讀的 `claims`：列出你名下停滯的任務，包括沒有人在做或 3 天沒有進展的 In Progress、7 天沒有動靜也沒有人負責的 In Review，以及核對清單還有未勾選項目的 Done。需要 ttt 3.22.0；負責人與合併列車的資料需要 pi-straw-boss。
+- 新增 `release`：工作交回 pi-straw-boss 工作池滿一天仍沒有人接手時，把任務從 In Progress 移回 Todo，只改狀態。有任何資料讀不到，任務就維持原狀。
+- `pickup` 會回傳建立待辦項目所需的資料，不必認領就能先排進清單。
+- `start` 和 `pickup` 會說明工作交回工作池的時間和原因；`start` 也會列出這個工作階段先前認領、但沒有人在做也沒有排進合併列車的任務。
+- ttt 提供 `work-store` 時，`start`、`pickup` 和 `claims` 每天會替每個專案執行一次 `ttt sync`。
+
 ## 0.7.0
 
 - With `work-store` and `create-item` (ttt 4.2.0), the shared pool can refuse a claim before `ttt claim`, claim a ticket through `start`, or create a ticket from an existing item without changing its ID.

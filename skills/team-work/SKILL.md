@@ -1,6 +1,6 @@
 ---
 name: team-work
-description: Use when reading tracker comments or starting, handing off, picking up, or closing a tracker ticket (a GitHub or GitLab issue, a Linear or Trello card, a local ttt board ticket) that another session or machine may continue, when the user asks to leave a ticket ready for someone else or to resume work from one, or when a project's ticket tracking is undecided or needs setting up or its labels changed.
+description: Use when reading tracker comments or starting, handing off, picking up, releasing, or closing a tracker ticket (a GitHub or GitLab issue, a Linear or Trello card, a local ttt board ticket) that another session or machine may continue, when the user asks to leave a ticket ready for someone else or to resume work from one, when looking for claimed tickets nobody works on, or when a project's ticket tracking is undecided or needs setting up or its labels changed.
 ---
 
 # Team Work
@@ -13,12 +13,19 @@ It needs ttt 3.18.0 or later; every action checks first and refuses on an older 
 
 ## Working a ticket
 
-1. **`start`**: reads the ticket at its source with its latest handoff, then claims it with `ttt claim`. Pass `order: "auto"` (with `project` when needed) or an order id when the ticket rides a train batch. The result carries a todo seed: add it with your todo tool and replace the anchor placeholder with the check that proves the ticket done. `start` writes no todo itself.
-2. **`pickup`**: read-only. Before starting a ticket someone else worked on, read its latest handoff and whether its `head` and `reviewedHead` are still `origin/<branch>`. For changes since `reviewedHead`, use anchorloop’s **Review** rule to determine what needs re-checking. Pickup claims nothing; run `start` to claim.
+1. **`start`**: reads the ticket at its source with its latest handoff, then claims it with `ttt claim`. Pass `order: "auto"` (with `project` when needed) or an order id when the ticket rides a train batch. The result carries a todo seed: add it with your todo tool and replace the anchor placeholder with the check that proves the ticket done. `start` writes no todo itself. When it names tickets you claimed before that have nothing running, begin them or give them back.
+2. **`pickup`**: read-only. Before starting a ticket someone else worked on, read its latest handoff and whether its `head` and `reviewedHead` are still `origin/<branch>`. For changes since `reviewedHead`, use anchorloop’s **Review** rule to determine what needs re-checking. Pickup claims nothing, and its todo seed is how a ticket gets on your list: add a pending todo from it, and run `start` when the work begins.
 3. **`handoff`**: when you stop before the ticket is done (end of session, another machine or person continues), leave a handoff. ttt verifies every value and builds the comment; the user sees it and it posts only when they confirm. Pass `release: true` when someone else should be able to claim next. Without a UI, the preview comes back and nothing posts: show it to the user.
 4. **`close`**: after the work merged. See **Ticket closer** below.
 
 The usual order: `pickup` (when there is a handoff), `start`, read the comments, work, then `handoff` or `close`.
+
+### Tickets that stand still
+
+- `team_work action=claims` (no `ticket`) lists the current user's tickets that nobody works, or that had no commit or comment for days. It reads the whole tracker list and can take minutes: a project's lead runs it once a day, others when asked. It changes nothing. The same list code as last time means the same tickets: do nothing then.
+- What stands under "Not known" is not proof that nobody has the ticket. A ticket held on another device is not the user's to act on until he says so.
+- `team_work action=release ticket=…` puts one ticket back to Todo, status only, when its work stood in sb's pool for a day untaken. It needs no confirmation. "Not released" gives the reasons; do not change the status another way to get around them.
+- A line "Came back to the pool …" in `start` or `pickup` says why the last holder stopped: read it before you repeat the attempt.
 
 ### Read the comments before working
 
@@ -88,7 +95,7 @@ Never pass a token value in any argument. Creating labels needs ttt 3.20.0; on a
 
 ## Without sb
 
-The tool needs no subagent host or `PI_SUBAGENT_*` variable; only pool requests need both `work-store` and `create-item` (ttt 4.2.0).
+The tool needs no subagent host or `PI_SUBAGENT_*` variable. Without sb, `claims` judges by age alone, `release` changes nothing, and `start` and `pickup` say nothing of work that came back; only pool requests need both `work-store` and `create-item` (ttt 4.2.0).
 
 ## Tracker writes
 

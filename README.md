@@ -21,12 +21,14 @@ Run pi in the project checkout. Use `setup` to create a ttt workspace or finish 
 - `decline`: Record that the project does not need ticket tracking; leave any existing workspace intact.
 - `forget`: Clear the saved tracking decision without changing the workspace.
 - `labels`: List, create, edit, or bind the workspace's GitHub or GitLab labels.
-- `start`: Read the ticket and its latest handoff, claim it (optionally into a work order), and return a todo seed.
+- `start`: Read the ticket and its latest handoff, claim it (optionally into a work order), and return a todo seed. Run it when the work begins.
 - `handoff`: Preview an evidence-checked handoff comment and post it after you confirm.
 - `declare`: Preview and confirm a worker’s risk declaration without posting another handoff. Pass `risk` here or on `handoff`: `medium @ <sha40> | scope: checkout totals | signals: two payment routes`. Use the full commit ID. pi-team-work uses pi-anchorloop ≥3.15.0 for review and risk re-declaration rules. See the `anchorloop` skill’s **Review** rule and `integrating/playbooks/receive-car.md`, respectively. These writes require ttt 3.23.0 or later, which lists `risk-declaration` in `ttt capabilities --toon`.
-- `pickup`: Read the latest declaration and handoff, and check its head and reviewed head against the remote branch, without claiming the ticket.
+- `pickup`: Read the latest declaration and handoff, and check its head and reviewed head against the remote branch, without claiming the ticket. It returns the same todo seed, so you can put a ticket on a list and claim it later.
 - `comments`: Read a comment in full or list previews, without claiming the ticket or posting anything.
 - `attachments`: Download files from the ticket body and all its comments to the local pi agent directory. This does not change the ticket.
+- `claims`: List your tickets that stand still, without changing any of them. See [Tickets that stand still](#tickets-that-stand-still).
+- `release`: Move one ticket from In Progress back to Todo when its work was given back and nobody took it for a day.
 - `close`: Complete a standalone ticket, or close its work order after merge from the checkout that owns the order.
 
 `start` and `pickup` show the newest ten comments, with each ID, author, timestamp, length, and first line.
@@ -39,6 +41,31 @@ For older previews, use `list=true before=<oldest-id-on-page>`; `limit` defaults
 Name people in ticket comments by their tracker display name (login on GitHub and GitLab).
 `start` and `pickup` return `currentUserDisplayName` when the workspace identifies one person.
 `handoff`, `declare`, and `close` reject text containing “the boss” or 「老闆」 before previewing or posting it.
+
+## Tickets that stand still
+
+`team_work action=claims` needs ttt 3.22.0 or later and a current user in the workspace. It lists these tickets of yours:
+
+| At the source | Listed when |
+| --- | --- |
+| In Progress | nobody has it, or its newest commit is over 3 days old (without a branch, its last comment) and nobody took it up within 3 days |
+| In Review | it has no owner and no car, and neither its branch nor its open merge request changed for 7 days |
+| Done, in the current cycle | its own checklist has open boxes |
+
+- Owners, cars and the pool come from [pi-straw-boss](https://www.npmjs.com/package/pi-straw-boss). Without it, only age decides, and the list says so.
+- Branches are matched by the ticket's ID in their name, in this checkout and its submodules. Merge requests are read with `gh` or `glab`.
+- A ticket held on another device is named apart from yours. Whatever could not be read is listed under “Not known”.
+
+`team_work action=release ticket=MP-1` changes the status and nothing else; the ticket stays assigned to you.
+It needs pi-straw-boss, and leaves the ticket alone when any of these holds or cannot be read:
+
+- its work is not in the pool, or came back less than a day ago
+- a main, a car, a pool item, a work order or another device has it
+- a branch of it has a commit from the last 3 days
+- it carries a handoff, is not In Progress, or is assigned to anyone else
+
+When pi-straw-boss gave the work back, `start` and `pickup` say when and why, also in the todo seed.
+`start` also names tickets this session claimed before that have no worker and no car.
 
 ## Shared pool (optional)
 
@@ -58,6 +85,8 @@ Pi's footer and the agent prompt show the tracker and target, your account, tick
 
 Tracking decisions are stored outside the repository in `~/.pi/agent/team-work/projects.json`, or in `team-work/projects.json` under `$PI_CODING_AGENT_DIR` if set.
 
+With a ttt that lists `work-store`, `start`, `pickup` and `claims` run `ttt sync` once a day per project, so that the pool learns which tickets were closed elsewhere. A local board needs none.
+
 ## Safety
 
-Setup, handoff posts, risk declarations, and label changes require confirmation. Token values are never shown: `tokenEnv` takes only an environment variable name. All tracker writes go through ttt; other external commands only query Git or the tracker, including fetching a branch for `pickup`.
+Setup, handoff posts, risk declarations, and label changes require confirmation. `release` does not: it changes one status, under the conditions above. Token values are never shown: `tokenEnv` takes only an environment variable name. All tracker writes go through ttt; other external commands only query Git, the tracker, pi-straw-boss or the code host, including fetching the ticket's branches for `pickup`, `claims` and `release`.
