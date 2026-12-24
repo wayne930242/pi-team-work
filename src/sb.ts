@@ -33,6 +33,8 @@ export interface OwnerRow {
 	item?: string;
 	/** The todo it stands on, on its main's list. */
 	todo?: number;
+	/** A closed main's work that was reopened or adopted: who has it now has a row of its own. */
+	taken?: true;
 }
 export interface Peer {
 	device: string;
@@ -110,7 +112,7 @@ export function readOwners(doc: unknown): Owners | undefined {
 		rows: owners.map((o) => ({
 			kind: String(o.kind), relation: String(o.relation), running: record(o.child).state === "running",
 			...(text(o.session) ? { session: String(o.session) } : {}), ...(text(o.name) ? { name: oneLine(o.name, 40) } : {}), ...(text(o.state) ? { state: oneLine(o.state, 40) } : {}),
-			...(text(o.train) ? { train: oneLine(o.train, 40) } : {}), ...(text(o.device) ? { device: oneLine(o.device, 40) } : {}), ...(text(o.item) ? { item: oneLine(o.item, 40) } : {}), ...(time(o.since) !== undefined ? { since: time(o.since)! } : {}),
+			...(text(o.train) ? { train: oneLine(o.train, 40) } : {}), ...(text(o.device) ? { device: oneLine(o.device, 40) } : {}), ...(text(o.item) ? { item: oneLine(o.item, 40) } : {}), ...(time(o.since) !== undefined ? { since: time(o.since)! } : {}), ...(isRecord(o.taken) ? { taken: true as const } : {}),
 			...((e) => ({ ...(text(e.by) ? { by: oneLine(e.by, 40) } : {}), ...(Number.isSafeInteger(e.todo) ? { todo: Number(e.todo) } : {}) }))(record(Array.isArray(o.evidence) ? o.evidence[0] : undefined)),
 		})),
 		peers: peers.map((p) => ({ device: oneLine(p.device, 40) || "?", hit: p.hit !== false, listed: p.listed !== undefined, ...(text(p.relation) ? { relation: oneLine(p.relation, 20) } : {}) })),
@@ -237,10 +239,12 @@ const ENDED = new Set(["done", "landed", "returned", "dropped"]);
 export const isCar = (row: OwnerRow) => row.kind === "car" || row.kind === "train" || row.kind === "integrator";
 /** The user's own claim at the source as the local store records it, or an open item: nobody's session has the work. */
 export const isRecordOnly = (row: OwnerRow) => row.kind === "pool" && (row.relation === "open" || (row.relation === "claimed" && !row.session && !row.by && !row.device));
-/** Whatever could still be at work, or be taken up again: also a main that died and one that closed. */
-export const holds = (row: OwnerRow) => !ENDED.has(row.relation) && !isRecordOnly(row);
+/** A closed main's record that sb opens no more: it was taken over, or is over a day old (its CLOSEOUT_MS). sb never deletes one. */
+const isPast = (row: OwnerRow, now: number) => row.kind === "closeout" && (row.taken === true || (row.since !== undefined && now - row.since > DAY));
+/** Whatever could still be at work, or be taken up again: also a main that died and one that closed within the day. */
+export const holds = (row: OwnerRow, now: number) => !ENDED.has(row.relation) && !isRecordOnly(row) && !isPast(row, now);
 /** Somebody who works on it or will: alive, and more than a reply owed. */
-export const works = (row: OwnerRow) => holds(row) && row.kind !== "closeout" && row.relation !== "owes" && row.relation !== "unknown" && row.state !== "dead" && row.state !== "closed";
+export const works = (row: OwnerRow) => !ENDED.has(row.relation) && !isRecordOnly(row) && row.kind !== "closeout" && row.relation !== "owes" && row.relation !== "unknown" && row.state !== "dead" && row.state !== "closed";
 
 export function describeRow(row: OwnerRow): string {
 	if (isCar(row)) return `a car is on its way (${row.relation}${row.train ? `, train ${row.train}` : ""})`;

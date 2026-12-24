@@ -2,7 +2,9 @@
  * release: one ticket from In Progress back to Todo, by one status write and
  * nothing else, when its work came back to sb's pool and stood there a day
  * untaken. Whatever does not answer counts against it. It is read once in
- * full and, right before the write, once more for who took it meanwhile.
+ * full, right before the write once more for who took it meanwhile, and once
+ * after it: ttt has no write that holds only while the ticket is as it was
+ * read, so work that begins during the write is named, not undone.
  */
 
 import { age, type Clock, DAY, fold, mentions, oneLine, text } from "../around.ts";
@@ -30,39 +32,57 @@ function stays(ticket: string, why: string[]): ActionResult {
 	return { text: [`Not released: ${ticket} stays as it is. Nothing was changed.`, ...why.map((w) => `- ${w}`)].join("\n"), details: { action: "release", ticket, released: false, why } };
 }
 
-function ticketReasons({ ticket, handoffs }: TicketDoc, names: string[], progress: string): string[] {
-	const others = ticket.assignees.length === 0 || !ticket.assignees.every((a) => names.includes(fold(a))), handoff = handoffs[0];
+function ticketReasons({ ticket }: TicketDoc, names: string[], progress: string): string[] {
+	const others = ticket.assignees.length === 0 || !ticket.assignees.every((a) => names.includes(fold(a)));
 	return [
 		...(ticket.status !== progress ? [`it is ${oneLine(ticket.status, 40)}, not ${progress}`] : []),
 		...(others ? [`it is assigned to ${ticket.assignees.map((a) => oneLine(a, 60)).join(", ") || "nobody"}, not to the current user alone`] : []),
-		...(handoff ? [`a handoff by ${oneLine(handoff.by, 60)} waits on it: read it with action=pickup`] : []),
 	];
 }
 
-async function ownerReasons(sb: Sb, ticket: string, items: PoolItem[] | undefined, clock: Clock): Promise<string[]> {
+/** A handoff waits until somebody takes the work up: one from before the item's last claim or return was read since. */
+function handoffReasons({ handoffs: [handoff] }: TicketDoc, moved: number | undefined): string[] {
+	if (!handoff || (moved !== undefined && Date.parse(handoff.at) <= moved)) return [];
+	return [`a handoff by ${oneLine(handoff.by, 60)} waits on it: read it with action=pickup`];
+}
+
+/** `held`: who has it. `open`: what speaks against a release and is no taker: a list, or whoever did not say. */
+interface Holders {
+	held: string[];
+	open: string[];
+}
+
+async function holdersOf(sb: Sb, ticket: string, items: PoolItem[] | undefined, clock: Clock): Promise<Holders> {
 	const owners = (await askOwners(sb, [ticket], clock)).get(ticket);
-	if (!owners) return ["sb did not answer who has it"];
-	return [
-		...owners.rows.filter(holds).map(describeRow),
+	if (!owners) return { held: [], open: ["sb did not answer who has it"] };
+	const never = owners.silent.filter((s) => s.why === "not asked").map((s) => s.device);
+	const held = [
+		...owners.rows.filter((r) => holds(r, clock.now())).map(describeRow),
 		// The user's own claim at the source is a pool record that says so; a claim without a session that no record here explains may be anybody's.
 		...owners.rows.filter((r) => isRecordOnly(r) && r.relation === "claimed" && !items?.some((i) => i.id === r.item && i.userHeld)).map((r) => `${r.item ?? "its pool item"} is claimed, and this project's pool does not say by whom`),
-		...owners.peers.flatMap((p) => (p.hit ? [`it is held on ${p.device}${p.relation ? ` (${p.relation})` : ""}`] : p.listed ? [`it is on a list on ${p.device}`] : [])),
-		...owners.silent.map((s) => `${s.device} did not say (${s.why})`),
-		...(owners.gaps.length > 0 ? [`sb could not read ${owners.gaps.join(", ")}`] : []),
+		...owners.peers.flatMap((p) => (p.hit ? [`it is held on ${p.device}${p.relation ? ` (${p.relation})` : ""}`] : [])),
 	];
+	return { held, open: [
+		...owners.peers.flatMap((p) => (!p.hit && p.listed ? [`it is on a list on ${p.device}`] : [])),
+		...owners.silent.filter((s) => s.why !== "not asked").map((s) => `${s.device} did not say (${s.why})`),
+		...(never.length > 0 ? [`${never.join(", ")} ${never.length === 1 ? "is" : "are"} never asked about it: this project is not shared with ${never.length === 1 ? "it" : "them"}, or one side lacks dispatch trust. A release needs every device's answer`] : []),
+		...(owners.gaps.length > 0 ? [`sb could not read ${owners.gaps.join(", ")}`] : []),
+	] };
 }
 
 const isOf = (item: PoolItem, ticket: string) => (item.ticket !== undefined && fold(item.ticket) === fold(ticket)) || mentions(item.subject, ticket);
 
-function poolReasons(items: PoolItem[] | undefined, ticket: string, now: number): { why: string[]; back?: CameBack } {
+const busyItems = (items: PoolItem[], ticket: string) => items.filter((i) => isOf(i, ticket) && !["open", "done", "dropped"].includes(i.state) && !i.userHeld).map((i) => `pool item ${i.id} is ${i.state}`);
+
+/** `moved`: when its work was last claimed or given back. */
+function poolReasons(items: PoolItem[] | undefined, ticket: string, now: number): { why: string[]; back?: CameBack; moved?: number } {
 	if (!items) return { why: ["sb did not answer what is in the pool"] };
-	const own = items.filter((i) => isOf(i, ticket));
-	const busy = own.filter((i) => !["open", "done", "dropped"].includes(i.state) && !i.userHeld);
-	if (busy.length > 0) return { why: busy.map((i) => `pool item ${i.id} is ${i.state}`) };
+	const own = items.filter((i) => isOf(i, ticket)), busy = busyItems(items, ticket);
+	if (busy.length > 0) return { why: busy };
 	const waiting = own.filter((i) => i.state === "open"), back = cameBack(waiting, ticket), since = Math.max(...waiting.flatMap((i) => i.since ?? []));
 	if (!back) return { why: ["nobody gave its work back to the pool; only work that came back and that nobody took for a day goes to Todo"] };
-	if (now - since < UNTAKEN_MS) return { why: [`its work came back ${age(now - since)} ago; it goes to Todo after a day`] };
-	return { why: [], back };
+	if (now - since < UNTAKEN_MS) return { why: [`its work came back ${age(now - since)} ago; it goes to Todo after a day`], moved: since };
+	return { why: [], back, moved: since };
 }
 
 async function branchReasons(ttt: Ttt, project: Project, ticket: string, items: PoolItem[], now: number): Promise<string[]> {
@@ -99,20 +119,36 @@ export async function release(ttt: Ttt, given: string, caps: Capabilities, look:
 	];
 	if (first.length > 0 || !sb || !progress || !todo) return stays(id, first);
 
-	const items = await sb.items(), owners = await ownerReasons(sb, id, items, clock), pool = poolReasons(items, id, clock.now());
-	if (owners.length > 0 || pool.why.length > 0) return stays(id, [...owners, ...pool.why]);
+	const items = await sb.items(), holders = await holdersOf(sb, id, items, clock), pool = poolReasons(items, id, clock.now());
+	const quick = [...handoffReasons(doc, pool.moved), ...holders.held, ...holders.open, ...pool.why];
+	if (quick.length > 0) return stays(id, quick);
 	const slow = [...await branchReasons(ttt, look.project, id, items ?? [], clock.now()), ...await orderReasons(ttt, id)];
 	if (slow.length > 0) return stays(id, slow);
 
 	// Fetching took a while; whoever took it since keeps it.
-	const itemsBefore = await sb.items(), ownersNow = await ownerReasons(sb, id, itemsBefore, clock), itemsNow = await sb.items(), poolNow = poolReasons(itemsNow, id, clock.now());
-	const again = [...ownersNow, ...poolNow.why, ...ticketReasons(await readTicket(ttt, id), names, progress)];
-	if (again.length > 0 || !poolNow.back) return stays(id, again);
+	const itemsBefore = await sb.items(), holdersNow = await holdersOf(sb, id, itemsBefore, clock), itemsNow = await sb.items(), poolNow = poolReasons(itemsNow, id, clock.now()), docNow = await readTicket(ttt, id);
+	const again = [...holdersNow.held, ...holdersNow.open, ...poolNow.why, ...ticketReasons(docNow, names, progress), ...handoffReasons(docNow, poolNow.moved)], { back } = poolNow;
+	if (again.length > 0 || !back) return stays(id, again);
 	await dataOf(ttt, ["status", id, "--set", "todo"], "status");
-	const after = await readTicket(ttt, id).then((d) => d.ticket.status, () => undefined);
-	if (after !== todo) throw new TeamWorkRefusal(`The tracker did not confirm the release of ${id}: ttt reported a write, and the ticket reads ${after ? oneLine(after, 40) : "as unknown"} instead of ${todo}. Look at the ticket; nothing was retried.`);
+
+	// The ticket first: a start takes its hold in sb before it writes to the tracker, so whoever shows here has a row there.
+	const after = await readTicket(ttt, id).then((d) => d.ticket.status, () => undefined), reads = after ? oneLine(after, 40) : "as unknown";
+	const itemsAfter = await sb.items(), holdersAfter = await holdersOf(sb, id, itemsAfter, clock), taken = [...new Set([...holdersAfter.held, ...(itemsAfter ? busyItems(itemsAfter, id) : [])])];
+	const details = { action: "release", ticket: id, released: true, from: progress, to: todo, cameBack: back };
+	if (taken.length > 0) {
+		const next = after === progress
+			? `The ticket reads ${progress} again: nothing is left to do.`
+			: `The ticket reads ${reads}. Tell whoever has it: team_work action=start ticket=${id} there puts it back to ${progress}. Nothing more was written.`;
+		return { text: [`Released ${id}: ${progress} → ${todo}, but it was taken during the write:`, ...taken.map((t) => `- ${t}`), next].join("\n"), details: { ...details, takenMeanwhile: taken } };
+	}
+	if (after !== todo) throw new TeamWorkRefusal(`The tracker did not confirm the release of ${id}: ttt reported a write, and the ticket reads ${reads} instead of ${todo}. Look at the ticket; nothing was retried.`);
+	const unread = [...holdersAfter.open, ...(itemsAfter ? [] : ["sb did not answer what is in the pool"])];
 	return {
-		text: `Released ${id}: ${progress} → ${todo}. Only its status changed; it is still assigned to the current user, and its work is still in the pool.\n${describeBack(poolNow.back, clock.now())}`,
-		details: { action: "release", ticket: id, released: true, from: progress, to: todo, cameBack: poolNow.back },
+		text: [
+			`Released ${id}: ${progress} → ${todo}. Only its status changed; it is still assigned to the current user, and its work is still in the pool: claim it there as ${back.item}, not by the ticket, which this computer keeps as claimed.`,
+			describeBack(back, clock.now()),
+			...(unread.length > 0 ? [`Not known after the write: ${unread.join("; ")}. Whoever began on it meanwhile puts it back with action=start.`] : []),
+		].join("\n"),
+		details,
 	};
 }
