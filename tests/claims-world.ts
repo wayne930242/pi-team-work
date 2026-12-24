@@ -37,6 +37,19 @@ export interface SbState {
 	/** What a second question about the ticket answers, when it differs. */
 	later?: Record<string, Record<string, unknown>>;
 	down?: boolean;
+	/** An sb from before `owner --here`, which refuses the option. */
+	old?: boolean;
+	/** Another device, asked as sb's holder asks it: an answer after five seconds, read for fifteen, so many tickets a minute. */
+	box?: Box;
+}
+export interface Box {
+	limit: number;
+	/** The tickets a main there works on. */
+	holds?: string[];
+	/** It is offline: nothing is ever answered. */
+	silent?: boolean;
+	/** How long one call of sb's CLI takes. */
+	callMs?: number;
 }
 
 export const main = (over: Owner = {}): Owner => ({ kind: "main", relation: "doing", match: "ticket", session: "other", name: "other main", state: "idle", evidence: [{ source: "todo", todo: 4 }], ...over });
@@ -117,6 +130,19 @@ export function world(options: WorldOptions = {}) {
 		writeFileSync(cli, "");
 	}
 	const calls: string[][] = [], slept: number[] = [], asked = new Map<string, number>();
+	let passed = 0;
+	const now = () => NOW + passed, sent: { id: string; at: number }[] = [];
+	/** What sb says of the box for one ticket, by the rules of its holder (src/link/holdowner.ts). */
+	const boxSays = (box: Box, id: string): Record<string, unknown> => {
+		const why = (w: string) => ({ unknown: [{ device: "box-2", why: w }] });
+		let last = sent.findLast((s) => s.id === id && now() - s.at < 15_000);
+		if (!last) {
+			if (sent.filter((s) => now() - s.at < 60_000).length >= box.limit) return why("rate limited");
+			sent.push((last = { id, at: now() }));
+		}
+		if (now() - last.at < 5000) return why("pending");
+		return box.silent ? why("no answer") : { peers: [box.holds?.includes(id) ? { device: "box-2", hit: true, name: "m", relation: "doing" } : { device: "box-2", hit: false }] };
+	};
 	/** Runs before a ttt or sb call is answered, to change the world under the action. */
 	const hooks: { before?: (argv: string[]) => void } = {};
 	const envelope = (command: string, data: unknown) => ok(JSON.stringify({ v: 1, command, ok: true, data }));
@@ -129,10 +155,14 @@ export function world(options: WorldOptions = {}) {
 		if (line[0] === "sb") {
 			if (state.down) return { code: 1, stdout: "", stderr: "no sb server is running" };
 			if (line[1] === "pool") return state.items === "down" ? { code: 1, stdout: "", stderr: "x" } : ok(JSON.stringify(state.items));
-			const id = line[2]!, n = (asked.get(id) ?? 0) + 1;
+			const id = line[2]!, here = line.includes("--here");
+			if (here && state.old) return { code: 2, stdout: "", stderr: "unknown option --here" };
+			passed += state.box?.callMs ?? 0;
+			const n = (asked.get(id) ?? 0) + (here ? 0 : 1);
 			asked.set(id, n);
-			const answer = (n > 1 ? state.later?.[id] : undefined) ?? state.owners[id];
-			return ok(JSON.stringify({ ticket: id, at: new Date(NOW).toISOString(), conflict: false, owners: [], ...answer }));
+			const { peers, unknown, ...own } = (n > 1 ? state.later?.[id] : undefined) ?? state.owners[id] ?? {};
+			const others = here ? {} : state.box ? boxSays(state.box, id) : { ...(peers ? { peers } : {}), ...(unknown ? { unknown } : {}) };
+			return ok(JSON.stringify({ ticket: id, at: new Date(now()).toISOString(), conflict: false, owners: [], ...own, ...others }));
 		}
 		if (bin === "gh" || bin === "glab") {
 			const branch = argv[argv.indexOf(bin === "gh" ? "--head" : "--source-branch") + 1]!;
@@ -173,10 +203,12 @@ export function world(options: WorldOptions = {}) {
 		}
 	};
 	const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: join(repo.root, "home"), TTT_BIN: "ttt", PI_CODING_AGENT_DIR: agentDir };
-	const extension = createTeamWork({ runner, env, now: () => NOW, sleep: async (ms) => void slept.push(ms) });
+	const extension = createTeamWork({ runner, env, now, sleep: async (ms) => { slept.push(ms); passed += ms; } });
 	const pi = loadPi(env, extension, options.sb === "none" ? [] : [{ name: "board_read", path: join(sbRoot, "src", "index.ts") }]);
 	return {
-		repo, pi, calls, state, tickets, hooks, slept, agentDir,
+		repo, pi, calls, state, tickets, hooks, slept, agentDir, sent,
+		/** How long the action took on its own clock. */
+		took: () => passed,
 		call: (params: Record<string, unknown>, ui: { branch?: Record<string, unknown>[] } = {}) => pi.call(params, { cwd: repo.work, ...ui }),
 		/** The calls that change something at the source. */
 		writes: () => calls.filter(([a, b]) => a !== "sb" && !["show", "capabilities", "--version", "config", "comments", "sync", "gh", "glab"].includes(a!) && !(a === "order" && b === "list")),

@@ -31,6 +31,8 @@ export interface OwnerRow {
 	by?: string;
 	device?: string;
 	item?: string;
+	/** The todo it stands on, on its main's list. */
+	todo?: number;
 }
 export interface Peer {
 	device: string;
@@ -57,6 +59,8 @@ export interface PoolItem {
 	back?: CameBack;
 	/** Since when nobody took it. */
 	since?: number;
+	/** When it was last claimed. */
+	claimed?: number;
 	bound?: { repo: string; ref: string };
 }
 export interface CameBack {
@@ -65,7 +69,10 @@ export interface CameBack {
 	item: string;
 }
 export interface Sb {
+	/** This computer and the other devices, each of which gives an answer for so many tickets a minute. */
 	owners(ticket: string): Promise<Owners | undefined>;
+	/** This computer alone; undefined also from an sb that cannot leave the devices out. */
+	here(ticket: string): Promise<Owners | undefined>;
 	/** The project's pool; undefined when sb did not answer or, unless `lenient`, when one entry does not read. */
 	items(lenient?: boolean): Promise<PoolItem[] | undefined>;
 }
@@ -104,7 +111,7 @@ export function readOwners(doc: unknown): Owners | undefined {
 			kind: String(o.kind), relation: String(o.relation), running: record(o.child).state === "running",
 			...(text(o.session) ? { session: String(o.session) } : {}), ...(text(o.name) ? { name: oneLine(o.name, 40) } : {}), ...(text(o.state) ? { state: oneLine(o.state, 40) } : {}),
 			...(text(o.train) ? { train: oneLine(o.train, 40) } : {}), ...(text(o.device) ? { device: oneLine(o.device, 40) } : {}), ...(text(o.item) ? { item: oneLine(o.item, 40) } : {}), ...(time(o.since) !== undefined ? { since: time(o.since)! } : {}),
-			...((by) => (by ? { by: oneLine(by, 40) } : {}))(Array.isArray(o.evidence) ? text(record(o.evidence[0]).by) : undefined),
+			...((e) => ({ ...(text(e.by) ? { by: oneLine(e.by, 40) } : {}), ...(Number.isSafeInteger(e.todo) ? { todo: Number(e.todo) } : {}) }))(record(Array.isArray(o.evidence) ? o.evidence[0] : undefined)),
 		})),
 		peers: peers.map((p) => ({ device: oneLine(p.device, 40) || "?", hit: p.hit !== false, listed: p.listed !== undefined, ...(text(p.relation) ? { relation: oneLine(p.relation, 20) } : {}) })),
 		silent: silent.map((u) => ({ device: oneLine(u.device, 40) || "?", why: oneLine(u.why, 60) || "no answer" })),
@@ -135,7 +142,7 @@ function readItem(value: unknown): PoolItem | undefined {
 	return {
 		id: oneLine(id, 40), state: oneLine(state, 20), userHeld,
 		...(text(metadata.ticket) ? { ticket: String(metadata.ticket) } : {}), ...(text(task.subject) ? { subject: String(task.subject) } : {}),
-		...(back ? { back, since: Math.max(back.at, ...taken) } : {}),
+		...(back ? { back, since: Math.max(back.at, ...taken) } : {}), ...(taken.length > 0 ? { claimed: Math.max(...taken) } : {}),
 		...(text(bound.repo) && text(bound.ref) ? { bound: { repo: String(bound.repo), ref: String(bound.ref) } } : {}),
 	};
 }
@@ -160,6 +167,7 @@ export function createSb(cli: string, ttt: Ttt): Sb {
 	};
 	return {
 		owners: async (ticket) => readOwners(await ask(["owner", ticket, "--json"])),
+		here: async (ticket) => readOwners(await ask(["owner", ticket, "--here", "--json"])),
 		items: async (lenient = false) => readItems(await ask(["pool", "list", "--project", ttt.cwd]), lenient),
 	};
 }
@@ -175,6 +183,43 @@ export async function askOwners(sb: Sb, tickets: readonly string[], clock: Clock
 		await ask(waiting);
 	}
 	return found;
+}
+
+/** Half of what a device answers in a minute; the other half is for the starts, which must not begin what it holds. */
+const BATCH = 6;
+const MINUTE = 60_000;
+/** How long one look goes on asking devices. */
+const ASKING_MS = 4 * MINUTE;
+
+/**
+ * The owners of a list of tickets, the first ones first: six a minute, each
+ * six read again while sb still has their answers. It ends after a fair time,
+ * and early when no device answers at all. `left`: what was not put to them,
+ * or, when it is in `found` too, to one that had no answer to give any more.
+ */
+export async function askInBatches(sb: Sb, tickets: readonly string[], clock: Clock): Promise<{ found: Map<string, Owners>; left: string[] }> {
+	const found = new Map<string, Owners>(), end = clock.now() + ASKING_MS;
+	let queue = [...tickets];
+	while (queue.length > 0) {
+		const batch = queue.slice(0, BATCH), rest = queue.slice(BATCH), answers = await askOwners(sb, batch, clock), limited: string[] = [], whys = new Set<string>();
+		let heard = false;
+		for (const id of batch) {
+			const owners = answers.get(id);
+			if (!owners) continue;
+			found.set(id, owners);
+			heard ||= owners.peers.length > 0;
+			for (const s of owners.silent) whys.add(s.why);
+			if (owners.silent.some((s) => s.why === "rate limited") && !owners.peers.some((p) => p.hit)) limited.push(id);
+		}
+		if (![...answers.values()].some(Boolean)) return { found, left: queue };
+		queue = [...limited, ...rest];
+		const used = heard || [...whys].some((w) => w !== "not asked");
+		if (queue.length === 0 || (used && !heard && !whys.has("rate limited"))) break;
+		if (!used) continue;
+		if (clock.now() + MINUTE > end) break;
+		await clock.sleep(MINUTE);
+	}
+	return { found, left: queue };
 }
 
 /** When and why work on the ticket last came back to the pool, by the items that are not ended. */

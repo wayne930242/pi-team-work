@@ -4,7 +4,7 @@ import { age, type Clock, each, fold, record, text } from "./around.ts";
 import { type CameBack, cameBack, createSb, isCar, sbCli, works } from "./sb.ts";
 import type { Ttt } from "./ttt.ts";
 
-/** How many earlier claims one start asks sb about, the newest: sb passes each question on, and a device answers twelve a minute. */
+/** How many earlier claims one start asks sb about, the newest: each question starts a process. */
 const CLAIMS = 6;
 
 export interface WorkContext {
@@ -45,14 +45,20 @@ export function workContext(tools: Tools, clock: Clock, session?: SessionView): 
 			if (!sb) return undefined;
 			const claims = [...started.values()].slice(-CLAIMS);
 			const idle = (await each(claims, 6, async (claim) => {
-				const owners = await sb.owners(claim.ticket);
+				// Whose claim it is, this computer knows. The devices' answers stay for a start, which needs them.
+				const owners = await sb.here(claim.ticket);
 				if (!owners || owners.gaps.length > 0) return [];
-				const rows = owners.rows.filter(works);
-				return rows.some((r) => r.session === own) && !rows.some((r) => r.running || isCar(r)) ? [claim] : [];
+				const rows = owners.rows.filter(works), mine = rows.filter((r) => r.session === own);
+				return mine.length > 0 && !rows.some((r) => r.running || isCar(r)) ? [{ ...claim, todos: [...new Set(mine.flatMap((r) => r.todo ?? []))] }] : [];
 			})).flat();
 			if (idle.length === 0) return undefined;
-			const named = idle.map((c) => `${c.ticket} (${age(clock.now() - c.at)} ago)`).join(", ");
-			return { tickets: idle.map((c) => c.ticket), text: `This session already claimed ${named}, with no worker and no car on them. Claim a ticket when its work begins; what comes later goes on your list with action=pickup. Give back what you will not do.` };
+			const named = idle.map((c) => `${c.ticket} (${[...c.todos.map((n) => `#${n}`), `${age(clock.now() - c.at)} ago`].join(", ")})`).join(", ");
+			const todos = idle.flatMap((c) => c.todos), bare = idle.filter((c) => c.todos.length === 0).map((c) => c.ticket);
+			return { tickets: idle.map((c) => c.ticket), text: [
+				`This session already claimed ${named}, with no worker and no car on them. Claim a ticket when its work begins; what comes later goes on your list with action=pickup.`,
+				`What you will not do goes back to the pool by its todo's number: pool {action: "answer", back: [${todos.join(", ") || "<its number>"}]}.`,
+				...(bare.length > 0 ? [`${bare.join(", ")} ${bare.length === 1 ? "has" : "have"} no open todo here: add one first, todo {action: "create", subject: "…", metadata: {ticket: "${bare[0]}"}}.`] : []),
+			].join(" ") };
 		},
 	};
 }

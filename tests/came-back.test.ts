@@ -66,13 +66,31 @@ test("start names what this session claimed before and has nothing running on", 
 	const branch = [["MP-2", 5], ["MP-3", 4], ["MP-4", 3], ["MP-5", 3], ["MP-6", 3], ["MP-7", 0.2], ["MP-1", 1]].map(([id, d]) => started(id as string, d as number));
 	const { text, details } = await w.call({ action: "start", ticket: "MP-1" }, { branch });
 	assert.deepEqual(details.idleClaims, ["MP-2", "MP-7"]);
-	assert.match(text, /This session already claimed MP-2 \(5 d ago\), MP-7 \(4 h ago\), with no worker and no car on them\./);
+	assert.match(text, /This session already claimed MP-2 \(#4, 5 d ago\), MP-7 \(4 h ago\), with no worker and no car on them\./);
 });
 
-test("start asks sb about six earlier claims at most: each question also goes to the other devices, which answer twelve a minute", async () => {
+test("C3-F010: what gives a claim back is named as a call, with the session's own todo numbers", async () => {
+	const w = world({ tickets: [MP1], sb: { owners: {
+		"MP-2": { owners: [mine(), main({ evidence: [{ source: "todo", todo: 9 }] })] }, "MP-3": { owners: [mine({ evidence: [{ source: "todo", todo: 7 }] })] },
+		"MP-7": { owners: [{ kind: "pool", relation: "claimed", match: "ticket", session: "session-1", evidence: [{ source: "ticket-claim" }] }] },
+	} } });
+	const { text } = await w.call({ action: "start", ticket: "MP-1" }, { branch: [started("MP-2", 5), started("MP-3", 4), started("MP-7", 3)] });
+	assert.match(text, /pool \{action: "answer", back: \[4, 7\]\}/, "its own todos, not another main's");
+	assert.match(text, /MP-7 has no open todo here: add one first, todo \{action: "create", subject: "…", metadata: \{ticket: "MP-7"\}\}/);
+	const only = world({ tickets: [MP1], sb: { owners: { "MP-2": { owners: [mine()] } } } });
+	assert.doesNotMatch((await only.call({ action: "start", ticket: "MP-1" }, { branch: [started("MP-2", 5)] })).text, /no open todo/);
+});
+
+test("C3-F002: start asks about its own earlier claims on this computer alone, six at most; an sb that cannot is not asked in another way", async () => {
 	const w = world({ tickets: [MP1] });
 	await w.call({ action: "start", ticket: "MP-1" }, { branch: Array.from({ length: 20 }, (_, i) => started(`MP-${i + 10}`, 20 - i)) });
-	assert.deepEqual(w.calls.filter((c) => c[0] === "sb" && c[1] === "owner").map((c) => c[2]).sort(), ["MP-24", "MP-25", "MP-26", "MP-27", "MP-28", "MP-29"]);
+	const asks = w.calls.filter((c) => c[0] === "sb" && c[1] === "owner");
+	assert.deepEqual(asks.map((c) => c[2]).sort(), ["MP-24", "MP-25", "MP-26", "MP-27", "MP-28", "MP-29"]);
+	assert.ok(asks.every((c) => c.includes("--here")), "no device spends an answer on it");
+	const old = world({ tickets: [MP1], sb: { old: true, owners: { "MP-2": { owners: [mine()] } } } });
+	const { details } = await old.call({ action: "start", ticket: "MP-1" }, { branch: [started("MP-2", 5)] });
+	assert.equal(details.idleClaims, undefined);
+	assert.ok(old.calls.filter((c) => c[1] === "owner").every((c) => c.includes("--here")));
 });
 
 test("start says nothing of earlier claims it cannot judge", async () => {
