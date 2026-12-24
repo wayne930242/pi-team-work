@@ -135,9 +135,74 @@ test("a device that has not answered yet is asked once more; one that never does
 		sb: { owners: { "MP-1": pending, "MP-2": pending, "MP-3": silent }, later: { "MP-1": { owners: [], peers: [{ device: "box-2", hit: true, relation: "doing" }] }, "MP-2": silent } },
 	});
 	assert.equal(slept.length, 1);
-	assert.deepEqual(ids, ["MP-2", "MP-3"]);
-	assert.equal(text.match(/box-2 \(no answer\)/g)?.length, 1);
-	assert.match(text, /other devices did not say for 2 tickets: box-2 \(no answer\)/);
+	assert.deepEqual(ids, [], "silence is not nobody, and nothing tells how old they are");
+	assert.match(text, /no owner here, box-2 did not say \(no answer\): MP-2, MP-3$/m);
+});
+
+const FREE = /start it when you begin/, ASK = /Ask there before you start it/;
+
+test("C3-F001: silence is never nobody: a silent device is named in the row, age decides, and nothing invites to start it", async () => {
+	const repo = project();
+	repo.branch("feat/MP-1", 0.05);
+	repo.branch("feat/MP-2", 9);
+	repo.branch("feat/MP-3", 9);
+	const silent = (why: string) => ({ owners: [], unknown: [{ device: "box-2", why }] });
+	const { ids, row, text } = await look({ git: repo, tickets: [progress("MP-1"), progress("MP-2"), review("MP-3")], sb: { owners: { "MP-1": silent("rate limited"), "MP-2": silent("no answer"), "MP-3": silent("not asked") } } });
+	assert.deepEqual(ids, ["MP-2", "MP-3"], "MP-1 had a commit an hour ago: the box may well be at it");
+	assert.match(row("MP-2"), /no owner here, box-2 did not say \(no answer\) · last commit 9 d ago/);
+	assert.match(row("MP-3"), /no owner, no car here, box-2 is never asked · last commit 9 d ago/);
+	assert.match(text, /no owner here, box-2 did not say \(rate limited\): MP-1$/m);
+	assert.doesNotMatch(text, FREE);
+	assert.match(text, ASK);
+	const both = await look({ git: repo, tickets: [progress("MP-1"), progress("MP-2")], sb: { owners: { "MP-2": silent("no answer") } } });
+	assert.match(both.text, FREE, "MP-1 is known to have nobody");
+	assert.match(both.text, ASK);
+	const without = await look({ git: repo, tickets: [progress("MP-2")], sb: "none" });
+	assert.doesNotMatch(without.text, FREE);
+	assert.match(without.text, ASK);
+});
+
+/** The most asks the box got within any minute. */
+const busiest = (sent: { at: number }[]) => Math.max(0, ...sent.map((s) => sent.filter((x) => x.at >= s.at && x.at - s.at < 60_000).length));
+const many = (n: number) => Array.from({ length: n }, (_, i) => progress(`MP-${i + 1}`, { notes: [1] }));
+
+test("C3-F001: a list is asked in batches whose answers are read while sb still has them, half of a device's minute at most", async () => {
+	for (const limit of [6, 12]) {
+		const { ids, text, details, sent } = await look({ tickets: many(20), sb: { box: { limit, holds: ["MP-20"], callMs: 560 } } });
+		assert.equal(ids.length, 19);
+		assert.deepEqual(details.elsewhere, [{ ticket: "MP-20", device: "box-2" }]);
+		assert.doesNotMatch(text, /did not say|not asked/);
+		assert.equal(sent.length, 20, "each ticket cost the box one answer");
+		assert.ok(busiest(sent) <= 6, `${busiest(sent)} in a minute`);
+	}
+});
+
+test("C3-F001: claims stops asking after a fair time, the oldest claims first, and says how many it did not ask", async () => {
+	const claimed = (days: number, id: string) => ({ v: 1, id: `p_claim${id.slice(3)}`, state: "claimed", holder: { kind: "user", user: "me" }, task: { subject: id, metadata: { ticket: id } }, history: [{ at: Date.parse(ago(days)), what: "claimed" }] });
+	const tickets = many(40), { ids, text, took, sent, details } = await look({ tickets, sb: { box: { limit: 6 }, items: tickets.map((t, i) => claimed(i + 1, t.id)) } });
+	const asked = sent.map((s) => s.id);
+	assert.ok(took() <= 5 * 60_000, `${took() / 1000} s`);
+	assert.ok(asked.length >= 18 && asked.length < 40);
+	assert.deepEqual([...asked].sort(), tickets.slice(-asked.length).map((t) => t.id).sort(), "claimed longest ago");
+	assert.deepEqual([...ids].sort(), [...asked].sort(), "what was not asked has only its age, and that is a day");
+	assert.match(text, new RegExp(`${40 - asked.length} tickets were not put to the other devices`));
+	assert.equal((details.notAsked as string[]).length, 40 - asked.length);
+});
+
+test("C3-F001: one that is worked on here costs the devices nothing, and a device that is off does not hold the list up", async () => {
+	const here = await look({ tickets: many(9), sb: { box: { limit: 6 }, owners: Object.fromEntries(many(8).map((t) => [t.id, { owners: [main({ since: ago(1) })] }])) } });
+	assert.deepEqual(here.sent.map((s) => s.id), ["MP-9"]);
+	const off = await look({ tickets: many(30), sb: { box: { limit: 6, silent: true } } });
+	assert.ok(off.took() < 60_000);
+	assert.deepEqual(off.ids, []);
+	assert.match(off.text, /24 tickets were not put to the other devices/);
+});
+
+test("C3-F001: with an sb that cannot leave the devices out, a ticket that was not asked has no known owner", async () => {
+	const { ids, text, sent } = await look({ tickets: many(40), sb: { old: true, box: { limit: 12 } } });
+	assert.ok(busiest(sent) <= 6);
+	assert.equal(ids.length, sent.length);
+	assert.match(text, /owners not known for MP-/);
 });
 
 test("without sb, or with one that does not answer, age alone decides and the text says so", async () => {

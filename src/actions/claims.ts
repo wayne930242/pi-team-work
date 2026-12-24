@@ -2,15 +2,16 @@
  * claims: read-only. The current user's tickets that stand still, by the
  * tracker, sb's owner lookup, the branches that name them and their open
  * merge requests. It lists; what to do about a ticket is for its reader. What
- * could not be read is named, and never counts as "nobody".
+ * could not be read, and a device that did not say, is named and never counts
+ * as "nobody": then only the age of the work decides.
  */
 
 import { createHash } from "node:crypto";
-import { age, type Clock, DAY, each, oneLine, record, text } from "../around.ts";
+import { age, type Clock, DAY, each, fold, oneLine, record, text } from "../around.ts";
 import { type BranchLook, lookBranches, type Tip } from "../branches.ts";
 import type { Project } from "../project.ts";
 import { type OpenRequest, openRequests } from "../requests.ts";
-import { askOwners, cameBack, describeRow, isCar, type OwnerRow, type Owners, type Sb, works } from "../sb.ts";
+import { askInBatches, cameBack, describeRow, isCar, type OwnerRow, type Owners, type Sb, works } from "../sb.ts";
 import { readTicket, type TicketDoc } from "../ticket.ts";
 import { type Capabilities, dataOf, TeamWorkRefusal, type Ttt } from "../ttt.ts";
 import type { ActionResult } from "./types.ts";
@@ -63,10 +64,19 @@ interface Facts {
 	owners: Owners | undefined;
 	owner: OwnerRow | undefined;
 	device: string | undefined;
-	/** sb told all it knows here, so "no owner" is a fact and not a gap. */
-	known: boolean;
+	/** sb told all this computer knows, so "no owner here" is a fact and not a gap. */
+	read: boolean;
+	/** Which devices did not say, in words; none when each did. */
+	silent: string | undefined;
+	/** Read, and every device said no: nobody has it. */
+	free: boolean;
 	tips: Tip[];
 }
+/** What a row says of its owner, for the closing words. */
+type Holding = "free" | "unsure" | "held";
+
+/** `box-2 did not say (no answer), box-3 is never asked`. */
+const silence = (silent: Owners["silent"]) => silent.map((s) => (s.why === "not asked" ? `${s.device} is never asked` : `${s.device} did not say (${s.why})`)).sort().join(", ") || undefined;
 
 export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): Promise<ActionResult> {
 	const { clock, sb } = look;
@@ -84,11 +94,20 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 	const [progress, review, closed] = await Promise.all([ticketsIn(ttt, names.progress, true), ticketsIn(ttt, names.review === names.progress ? undefined : names.review, true), ticketsIn(ttt, names.done, false)]);
 	const open = [...progress, ...review], ids = open.map((t) => t.id);
 
-	const [answers, items, branches] = await Promise.all([
-		sb ? askOwners(sb, ids, clock) : new Map<string, Owners | undefined>(),
+	const here = new Map<string, Owners | undefined>();
+	const [items, branches] = await Promise.all([
 		sb && open.length > 0 ? sb.items(true) : undefined,
 		lookBranches(ttt, look.project, ids),
+		sb ? each(ids, 6, async (id) => void here.set(id, await sb.here(id))) : undefined,
 	]);
+	// Whom this computer has at work needs no device's word. Of the others the oldest claims come first, for a long list is not asked to its end.
+	const claimedAt = (id: string) => {
+		const claims = (items ?? []).flatMap((i) => (i.ticket && fold(i.ticket) === fold(id) ? i.claimed ?? [] : []));
+		return claims.length > 0 ? Math.max(...claims) : branches.tips(id)[0]?.at ?? Number.MAX_SAFE_INTEGER;
+	};
+	const others = ids.filter((id) => !here.get(id)?.rows.some(works)).map((id) => ({ id, at: claimedAt(id) })).sort((a, b) => a.at - b.at).map((x) => x.id);
+	const asked = sb ? await askInBatches(sb, others, clock) : { found: new Map<string, Owners>(), left: [] };
+	const notAsked = new Set(asked.left.filter((id) => here.get(id) && !asked.found.has(id)));
 	const now = clock.now(), docs = new Map<string, Promise<TicketDoc | undefined>>();
 	const docOf = (id: string) => {
 		const read = docs.get(id) ?? readTicket(ttt, id).catch((error: unknown) => {
@@ -99,12 +118,16 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 		docs.set(id, read);
 		return read;
 	};
-	const listed: { ticket: string; group: Group; line: string }[] = [], elsewhere: { ticket: string; device: string }[] = [], unread: string[] = [], silent: string[][] = [];
-	const add = (t: Found, group: Group, parts: (string | undefined)[]) => void listed.push({ ticket: t.id, group, line: `- ${t.id} «${t.title}» ${parts.filter(Boolean).join(" · ")}` });
+	const listed: { ticket: string; group: Group; line: string }[] = [], elsewhere: { ticket: string; device: string }[] = [], unread: string[] = [], unsaid = new Map<string, string[]>(), holdings = new Set<Holding>();
+	const add = (t: Found, group: Group, parts: (string | undefined)[], f?: Facts) => {
+		if (f) holdings.add(f.owner || f.device ? "held" : f.free ? "free" : "unsure");
+		listed.push({ ticket: t.id, group, line: `- ${t.id} «${t.title}» ${parts.filter(Boolean).join(" · ")}` });
+	};
 
 	const factsOf = (id: string): Facts => {
-		const owners = answers.get(id), live = owners?.rows.filter(works) ?? [], known = owners !== undefined && owners.gaps.length === 0 && !owners.rows.some((r) => isCar(r) && r.relation === "unknown");
-		return { owners, known, owner: live.find((r) => !isCar(r)) ?? live[0], device: owners?.peers.find((p) => p.hit)?.device, tips: branches.tips(id) };
+		const owners = asked.found.get(id) ?? here.get(id), live = owners?.rows.filter(works) ?? [], read = owners !== undefined && owners.gaps.length === 0 && !owners.rows.some((r) => isCar(r) && r.relation === "unknown");
+		const owner = live.find((r) => !isCar(r)) ?? live[0], device = owners?.peers.find((p) => p.hit)?.device, silent = notAsked.has(id) ? "other devices not asked" : silence(owners?.silent ?? []);
+		return { owners, read, owner, device, silent, free: read && !owner && !device && !silent, tips: branches.tips(id) };
 	};
 	/** The newest commit, or without a branch the last comment; undefined when neither tells. */
 	const lastWork = async (id: string, tips: Tip[]): Promise<{ at: number; says: string } | undefined> => {
@@ -114,23 +137,23 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 		return Number.isFinite(at) ? { at, says: `no branch, last comment ${age(now - at)} ago` } : undefined;
 	};
 	const wait = (id: string) => ((back) => (back ? `in the pool, back ${age(now - back.at)} ago${back.why ? `: ${back.why}` : ""}` : undefined))(items && cameBack(items.filter((i) => i.state === "open"), id));
-	const ownerSays = (f: Facts, none: string) => (f.owner ? describeRow(f.owner) : f.device ? `held on ${f.device}` : f.known ? none : "owner not known");
+	const ownerSays = (f: Facts, none: string) => (f.owner ? describeRow(f.owner) : f.device ? `held on ${f.device}` : !f.read ? "owner not known" : f.silent ? `${none} here, ${f.silent}` : none);
 	const far = (id: string) => branches.far(id).map((b) => `${oneLine(b.branch, 80)} (${oneLine(b.path, 60)}) has no checkout here`);
 	const settle = (id: string, f: Facts) => {
-		if (sb && !f.known) unread.push(id);
-		if (f.owners?.silent.length && !f.device) silent.push(f.owners.silent.map((s) => `${s.device} (${s.why})`));
+		if (sb && !f.read) unread.push(id);
+		else if (f.silent && !f.owner && !f.device && !notAsked.has(id)) unsaid.set(f.silent, [...(unsaid.get(f.silent) ?? []), id]);
 	};
 
 	const none = { progress: `no owner`, review: "no owner, no car" };
 	await each(progress, 6, async (t) => {
 		const f = factsOf(t.id);
 		settle(t.id, f);
-		const unownedHere = f.known && !f.owner && !f.device, work = await lastWork(t.id, f.tips);
-		if (unownedHere) return add(t, "progress", [none.progress, wait(t.id), work?.says, ...far(t.id)]);
+		const work = await lastWork(t.id, f.tips);
+		if (f.free) return add(t, "progress", [none.progress, wait(t.id), work?.says, ...far(t.id)], f);
 		if (far(t.id).length > 0 && !(work && f.tips.length > 0 && now - work.at < PROGRESS_MS)) return void notes.push(`${t.id}: ${far(t.id).join(", ")}: when it was last worked on is not known`);
 		const taken = f.owner?.since;
 		const old = work !== undefined && now - work.at > PROGRESS_MS && !(taken !== undefined && now - taken < PROGRESS_MS);
-		if (old) return add(t, "progress", [ownerSays(f, none.progress), wait(t.id), work.says]);
+		if (old) return add(t, "progress", [ownerSays(f, none.progress), wait(t.id), work.says], f);
 		if (!f.owner && f.device) return void elsewhere.push({ ticket: t.id, device: f.device });
 		if (!work && !(taken !== undefined && now - taken < PROGRESS_MS)) notes.push(`${t.id}: neither a branch nor a comment tells when it was last worked on`);
 	});
@@ -142,11 +165,11 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 		const work = await lastWork(t.id, f.tips);
 		if (work && now - work.at < REVIEW_MS) return;
 		if (!work || far(t.id).length > 0) return void notes.push(`${t.id}: ${far(t.id).join(", ") || "neither a branch nor a comment"}${far(t.id).length ? ": when it was last worked on is not known" : " tells when it was last worked on"}`);
-		const asked = await each(f.tips.slice(0, 5), 2, (tip) => openRequests(ttt, tip.remote, tip.branch, branches.home));
-		const requests = asked.flatMap((r) => r ?? []).sort((a: OpenRequest, b: OpenRequest) => b.touched - a.touched), newest = requests[0];
+		const read = await each(f.tips.slice(0, 5), 2, (tip) => openRequests(ttt, tip.remote, tip.branch, branches.home));
+		const requests = read.flatMap((r) => r ?? []).sort((a: OpenRequest, b: OpenRequest) => b.touched - a.touched), newest = requests[0];
 		if (newest && now - newest.touched < REVIEW_MS) return;
-		const says = f.tips.length === 0 ? undefined : newest ? `request ${newest.number} open, last touched ${age(now - newest.touched)} ago` : asked.some((r) => r === undefined) ? "merge request not read" : "no open request";
-		add(t, "review", [ownerSays(f, none.review), work.says, says]);
+		const says = f.tips.length === 0 ? undefined : newest ? `request ${newest.number} open, last touched ${age(now - newest.touched)} ago` : read.some((r) => r === undefined) ? "merge request not read" : "no open request";
+		add(t, "review", [ownerSays(f, none.review), work.says, says], f);
 	});
 	const parents = new Set([...open, ...closed].flatMap((t) => t.parent ?? []));
 	const reading = [...closed].sort((a, b) => Number(parents.has(b.id)) - Number(parents.has(a.id)));
@@ -158,21 +181,24 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 
 	if (open.length > 0 && !sb) notes.unshift("owners not known: sb is not here, so only age decided");
 	else if (unread.length > 0) notes.unshift(`owners not known for ${named(unread)}: sb did not answer in full, so only age decided`);
-	if (silent.length > 0) notes.push(`other devices did not say for ${silent.length} ticket${silent.length === 1 ? "" : "s"}: ${[...new Set(silent.flat())].sort().join(", ")}`);
+	for (const [who, of] of [...unsaid].sort(([a], [b]) => a.localeCompare(b))) notes.push(`no owner here, ${who}: ${named(of.sort(byId.compare), ROWS)}`);
+	if (notAsked.size > 0) notes.push(`${notAsked.size} ticket${notAsked.size === 1 ? " was" : "s were"} not put to the other devices, which answer a few a minute; the oldest claims went first: ${named([...notAsked].sort(byId.compare), ROWS)}`);
 	notes.push(...problemsOf(branches));
-	return report(listed, elsewhere, notes, { progress: progress.length, review: review.length, closed: closed.length }, names);
+	return report(listed, elsewhere, notes, { progress: progress.length, review: review.length, closed: closed.length }, names, holdings, [...notAsked]);
 }
+
+const byId = new Intl.Collator("en", { numeric: true });
 
 const named = (ids: string[], max = 12) => `${ids.slice(0, max).join(", ")}${ids.length > max ? ` and ${ids.length - max} more` : ""}`;
 const problemsOf = (b: BranchLook) => (b.problems.length > 6 ? [...b.problems.slice(0, 6), `${b.problems.length - 6} more repositories did not answer`] : b.problems);
 
-function report(listed: { ticket: string; group: Group; line: string }[], elsewhere: { ticket: string; device: string }[], notes: string[], counts: Record<Group, number>, names: ReturnType<typeof statusNames>): ActionResult {
+function report(listed: { ticket: string; group: Group; line: string }[], elsewhere: { ticket: string; device: string }[], notes: string[], counts: Record<Group, number>, names: ReturnType<typeof statusNames>, holdings: ReadonlySet<Holding>, notAsked: string[]): ActionResult {
 	const heads: Record<Group, [string, string]> = {
 		progress: [names.progress ?? "In Progress", "no owner, or no work for 3 days"],
 		review: [names.review ?? "In Review", "no car, no owner, and nothing new for 7 days"],
 		closed: [names.done ?? "Done", "boxes of its own checklist are open"],
 	};
-	const order = Object.keys(heads) as Group[], byId = new Intl.Collator("en", { numeric: true });
+	const order = Object.keys(heads) as Group[];
 	const sorted = [...listed].sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || byId.compare(a.ticket, b.ticket));
 	const covered = order.map((g) => `${counts[g]} ${heads[g][0]}`).join(", ");
 	const list = sorted.length > 0 ? createHash("sha256").update(sorted.map((x) => `${x.group} ${x.ticket}`).join("\n")).digest("hex").slice(0, 8) : undefined;
@@ -185,9 +211,16 @@ function report(listed: { ticket: string; group: Group; line: string }[], elsewh
 	}
 	if (elsewhere.length > 0) lines.push("", `Held on another device, which nobody here confirmed as yours: ${elsewhere.sort((a, b) => byId.compare(a.ticket, b.ticket)).map((e) => `${e.ticket} (${e.device})`).join(", ")}`);
 	if (notes.length > 0) lines.push("", "Not known:", ...[...new Set(notes)].map((n) => `- ${n}`));
-	if (list) lines.push("", "No owner: start it when you begin, or release it once its work stood in the pool for a day. With an owner: ask that main. In review: see to its merge. Closed with open boxes: tell the user; reopening it is theirs to decide.");
+	const groups = new Set(sorted.map((x) => x.group)), next = [
+		...(holdings.has("free") && groups.has("progress") ? ["No owner: start it when you begin, or release it once its work stood in the pool for a day."] : []),
+		...(holdings.has("unsure") ? ["Owner not known, or a device did not say or was not asked: somebody may be at work on it. Ask there before you start it."] : []),
+		...(holdings.has("held") ? ["With an owner: ask that main."] : []),
+		...(groups.has("review") ? ["In review: see to its merge."] : []),
+		...(groups.has("closed") ? ["Closed with open boxes: tell the user; reopening it is theirs to decide."] : []),
+	];
+	if (list) lines.push("", next.join(" "));
 	return {
 		text: lines.join("\n"),
-		details: { action: "claims", listed: sorted.map(({ ticket, group }) => ({ ticket, group })), elsewhere, notKnown: [...new Set(notes)], counts, ...(list ? { list } : {}) },
+		details: { action: "claims", listed: sorted.map(({ ticket, group }) => ({ ticket, group })), elsewhere, notKnown: [...new Set(notes)], ...(notAsked.length > 0 ? { notAsked } : {}), counts, ...(list ? { list } : {}) },
 	};
 }
