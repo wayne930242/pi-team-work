@@ -53,7 +53,7 @@ Name people in ticket comments by their tracker display name (login on GitHub an
 | Done, in the current cycle | its own checklist has open boxes |
 
 - Owners, cars and the pool come from [pi-straw-boss](https://www.npmjs.com/package/pi-straw-boss). Without it, only age decides, and the list says so.
-- Branches are matched by the ticket's ID in their name, in this checkout and its submodules. Merge requests are read with `gh` or `glab`.
+- Branches are matched by the ticket's ID in their name, in this checkout and its submodules. Merge requests are read with `gh` or `glab`, only on the host of the project's own origin.
 - A ticket held on another device is named apart from yours. Whatever could not be read is listed under “Not known”.
 
 `team_work action=release ticket=MP-1` changes the status and nothing else; the ticket stays assigned to you.

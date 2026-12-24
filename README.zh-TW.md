@@ -53,7 +53,7 @@ pi install npm:pi-team-work
 | 目前週期內的 Done | 任務自己的核對清單還有未勾選的項目 |
 
 - 誰在做、合併列車和工作池的資料來自 [pi-straw-boss](https://www.npmjs.com/package/pi-straw-boss)。沒有安裝時只看時間判斷，清單會註明這一點。
-- 分支以名稱中的任務 ID 比對，範圍是目前的工作副本和它的子模組。合併請求透過 `gh` 或 `glab` 讀取。
+- 分支以名稱中的任務 ID 比對，範圍是目前的工作副本和它的子模組。合併請求透過 `gh` 或 `glab` 讀取，只查專案自己的 origin 所在的主機。
 - 由其他裝置持有的任務會分開列出，不算在你的清單裡。讀不到的資料會列在「Not known」之下。
 
 `team_work action=release ticket=MP-1` 只改狀態，任務仍然指派給你。
