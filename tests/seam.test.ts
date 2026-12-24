@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -36,15 +36,17 @@ function setup(options: {
 			}));
 			case "show": return ok(showToon({}, [handoffBlock({ next: "Check the roller" })]));
 			case "comments": return ok(encode({ ticket: "SKALD-42", comments: [] }));
+			case "sync": return ok("synced");
 			case "claim": return options.claim ?? ok("claimed");
 			case "config": return answer("config show", { currentUser: options.currentUser });
 			case "create": return options.create ?? answer("create", { ticket: { id: "SKALD-43", sourceId: "opaque" }, cached: true });
 			default: throw Error(`unexpected ${argv[0]}`);
 		}
 	};
-	const env = options.env ?? {};
+	// Never the real agent folder: the daily sync keeps its note there.
+	const env = { PI_CODING_AGENT_DIR: mkdtempSync(join(tmpdir(), "team-work-agent-")), ...options.env };
 	const pi = loadPi(env, createTeamWork({ runner, env }));
-	return { pi, calls, argv: () => calls.map(([, args]) => args) };
+	return { pi, calls, /** Without the day's background sync, which daily-sync.test.ts covers. */ argv: () => calls.map(([, args]) => args).filter((a) => a[0] !== "sync") };
 }
 
 function request(pi: Pi, channel: string, fields: Record<string, unknown>) {

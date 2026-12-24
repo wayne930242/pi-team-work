@@ -4,7 +4,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { start, type StartParams, type TodoSeed } from "./actions/start.ts";
 import { sessionEnv } from "./project.ts";
 import { isPriority } from "./ticket.ts";
-import { type Capabilities, checkCapabilities, createTtt, isRecord, POOL_FEATURES, type Runner, TeamWorkRefusal, type Ttt } from "./ttt.ts";
+import { type Capabilities, checkCapabilities, createTtt, dataOf, isRecord, POOL_FEATURES, type Runner, TeamWorkRefusal, type Ttt } from "./ttt.ts";
+import type { WorkContext } from "./work-context.ts";
 
 type StartReply = { ok: true; seed: TodoSeed } | { ok: false; refusal: string };
 type CreateReply = { ticket: string } | { refusal: string };
@@ -19,14 +20,14 @@ function supportsPool(caps: Capabilities): boolean {
 }
 
 /** Both entry points consult the same synchronous reply immediately before the claim. */
-export function startForSession(ttt: Ttt, params: StartParams, caps: Capabilities, { events, sessionId }: Claimant) {
+export function startForSession(ttt: Ttt, params: StartParams, caps: Capabilities, { events, sessionId }: Claimant, work?: WorkContext) {
 	return start(ttt, params, caps, ticket => {
 		if (!supportsPool(caps)) return;
 		const out: { refuse?: string } = {};
 		const request = { v: 1, sessionId, cwd: ttt.cwd, ticket, out };
 		events.emit("teamwork:claiming", request);
 		if (request.out?.refuse) throw new TeamWorkRefusal(request.out.refuse);
-	});
+	}, work);
 }
 
 function nonempty(value: unknown): value is string {
@@ -35,20 +36,6 @@ function nonempty(value: unknown): value is string {
 
 function refusal(error: unknown): string {
 	return error instanceof TeamWorkRefusal ? error.message : "ttt did not complete. Check the tracker before retrying.";
-}
-
-/** The JSON command and version must match. A failed write can still have created a ticket. */
-async function dataOf(ttt: Ttt, args: string[], command: string): Promise<Record<string, unknown>> {
-	const result = await ttt.run([...args, "--json"]);
-	let doc: unknown;
-	try { doc = JSON.parse(result.stdout); } catch { /* No usable envelope. */ }
-	if (isRecord(doc) && doc.v === 1 && doc.command === command) {
-		if (result.code === 0 && doc.ok === true && isRecord(doc.data)) return doc.data;
-		if (doc.ok === false && isRecord(doc.error) && nonempty(doc.error.message)) {
-			throw new TeamWorkRefusal(`ttt ${command} (exit ${result.code}): ${doc.error.message}`);
-		}
-	}
-	throw new TeamWorkRefusal(`Cannot verify ttt ${command} (exit ${result.code}). Check the tracker before retrying.`);
 }
 
 async function createTicket(ttt: Ttt, caps: Capabilities, item: string, priority: number): Promise<CreateReply> {
@@ -67,7 +54,7 @@ function openSlot(value: unknown): value is Record<string, unknown> {
 	return isRecord(value) && value.v === 1 && value.out === undefined;
 }
 
-export function registerSeam(pi: ExtensionAPI, runner: Runner, env: NodeJS.ProcessEnv): void {
+export function registerSeam(pi: ExtensionAPI, runner: Runner, env: NodeJS.ProcessEnv, work?: WorkContext): void {
 	async function workspace(cwd: unknown) {
 		if (!nonempty(cwd) || !isAbsolute(cwd)) throw new TeamWorkRefusal("The pool request needs an absolute cwd.");
 		const ttt = createTtt(runner, sessionEnv(env, cwd), cwd);
@@ -85,7 +72,7 @@ export function registerSeam(pi: ExtensionAPI, runner: Runner, env: NodeJS.Proce
 		request.out = Promise.resolve().then(async (): Promise<StartReply> => {
 			if (!nonempty(sessionId) || !nonempty(ticket)) throw new TeamWorkRefusal("Pool start needs a sessionId and ticket.");
 			const { ttt, caps } = await workspace(cwd);
-			const result = await startForSession(ttt, { ticket }, caps, { events: pi.events, sessionId });
+			const result = await startForSession(ttt, { ticket }, caps, { events: pi.events, sessionId }, work);
 			return { ok: true, seed: result.details.todoSeed };
 		}).catch((error: unknown): StartReply => ({ ok: false, refusal: refusal(error) }));
 	});

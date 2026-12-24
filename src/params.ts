@@ -3,8 +3,8 @@
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 
-export const TICKET_ACTIONS = ["start", "handoff", "declare", "pickup", "comments", "attachments", "close"] as const;
-export const PROJECT_ACTIONS = ["setup", "decline", "forget", "labels"] as const;
+export const TICKET_ACTIONS = ["start", "handoff", "declare", "pickup", "comments", "attachments", "release", "close"] as const;
+export const PROJECT_ACTIONS = ["setup", "decline", "forget", "labels", "claims"] as const;
 export const SOURCES = ["github", "gitlab", "linear", "trello", "local"] as const;
 export const LABEL_OPS = ["list", "create", "edit", "bind"] as const;
 export const BIND_ROLES = ["in-progress", "in-review", "canceled"] as const;
@@ -23,7 +23,7 @@ const SetupLabel = Type.Object({
 
 export const Params = Type.Object({
 	action: StringEnum([...TICKET_ACTIONS, ...PROJECT_ACTIONS], {
-		description: "Ticket: start, handoff, declare, pickup, comments, attachments, close. Project: setup, decline, forget, labels.",
+		description: "Ticket: start, handoff, declare, pickup, comments, attachments, release, close. Project: setup, decline, forget, labels, claims.",
 	}),
 	ticket: Type.Optional(Type.String({ description: "The ticket for a ticket action: KEY-42, 42, owner/repo#42, or its issue URL." })),
 	download: Type.Optional(Type.Boolean({ description: "comments full text: download attachments to the local agent directory (default true); false reads only text." })),
