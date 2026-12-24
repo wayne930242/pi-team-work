@@ -81,7 +81,7 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 	const notes: string[] = [], synced = await look.sync();
 	if (synced && synced !== "synced") notes.push(synced);
 	const names = statusNames(config);
-	const [progress, review, closed] = await Promise.all([ticketsIn(ttt, names.progress, true), ticketsIn(ttt, names.review, true), ticketsIn(ttt, names.done, false)]);
+	const [progress, review, closed] = await Promise.all([ticketsIn(ttt, names.progress, true), ticketsIn(ttt, names.review === names.progress ? undefined : names.review, true), ticketsIn(ttt, names.done, false)]);
 	const open = [...progress, ...review], ids = open.map((t) => t.id);
 
 	const [answers, items, branches] = await Promise.all([
@@ -142,7 +142,7 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 		const work = await lastWork(t.id, f.tips);
 		if (work && now - work.at < REVIEW_MS) return;
 		if (!work || far(t.id).length > 0) return void notes.push(`${t.id}: ${far(t.id).join(", ") || "neither a branch nor a comment"}${far(t.id).length ? ": when it was last worked on is not known" : " tells when it was last worked on"}`);
-		const asked = await each(f.tips.slice(0, 5), 2, (tip) => openRequests(ttt, tip.remote, tip.branch));
+		const asked = await each(f.tips.slice(0, 5), 2, (tip) => openRequests(ttt, tip.remote, tip.branch, branches.home));
 		const requests = asked.flatMap((r) => r ?? []).sort((a: OpenRequest, b: OpenRequest) => b.touched - a.touched), newest = requests[0];
 		if (newest && now - newest.touched < REVIEW_MS) return;
 		const says = f.tips.length === 0 ? undefined : newest ? `request ${newest.number} open, last touched ${age(now - newest.touched)} ago` : asked.some((r) => r === undefined) ? "merge request not read" : "no open request";

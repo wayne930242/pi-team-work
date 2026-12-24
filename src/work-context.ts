@@ -4,8 +4,8 @@ import { age, type Clock, each, fold, record, text } from "./around.ts";
 import { type CameBack, cameBack, createSb, isCar, sbCli, works } from "./sb.ts";
 import type { Ttt } from "./ttt.ts";
 
-/** How many earlier claims one start asks sb about, the newest first. */
-const CLAIMS = 12;
+/** How many earlier claims one start asks sb about, the newest: sb passes each question on, and a device answers twelve a minute. */
+const CLAIMS = 6;
 
 export interface WorkContext {
 	readonly clock: Clock;

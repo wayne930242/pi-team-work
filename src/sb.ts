@@ -30,6 +30,7 @@ export interface OwnerRow {
 	/** Claimed by something sb knows by a word only, not by a session. */
 	by?: string;
 	device?: string;
+	item?: string;
 }
 export interface Peer {
 	device: string;
@@ -102,7 +103,7 @@ export function readOwners(doc: unknown): Owners | undefined {
 		rows: owners.map((o) => ({
 			kind: String(o.kind), relation: String(o.relation), running: record(o.child).state === "running",
 			...(text(o.session) ? { session: String(o.session) } : {}), ...(text(o.name) ? { name: oneLine(o.name, 40) } : {}), ...(text(o.state) ? { state: oneLine(o.state, 40) } : {}),
-			...(text(o.train) ? { train: oneLine(o.train, 40) } : {}), ...(text(o.device) ? { device: oneLine(o.device, 40) } : {}), ...(time(o.since) !== undefined ? { since: time(o.since)! } : {}),
+			...(text(o.train) ? { train: oneLine(o.train, 40) } : {}), ...(text(o.device) ? { device: oneLine(o.device, 40) } : {}), ...(text(o.item) ? { item: oneLine(o.item, 40) } : {}), ...(time(o.since) !== undefined ? { since: time(o.since)! } : {}),
 			...((by) => (by ? { by: oneLine(by, 40) } : {}))(Array.isArray(o.evidence) ? text(record(o.evidence[0]).by) : undefined),
 		})),
 		peers: peers.map((p) => ({ device: oneLine(p.device, 40) || "?", hit: p.hit !== false, listed: p.listed !== undefined, ...(text(p.relation) ? { relation: oneLine(p.relation, 20) } : {}) })),

@@ -27,6 +27,8 @@ export interface BranchLook {
 	tips(ticket: string): Tip[];
 	/** Branches at an origin whose submodule has no checkout here: their age is not known. */
 	far(ticket: string): { branch: string; path: string }[];
+	/** The code host of the project's own origin. */
+	home: Remote | undefined;
 	/** Which origins did not answer. */
 	problems: string[];
 }
@@ -98,6 +100,7 @@ async function submodules(ttt: Ttt, top: string): Promise<{ path: string; url: s
 }
 
 export async function lookBranches(ttt: Ttt, project: Project, tickets: readonly string[]): Promise<BranchLook> {
+	let home: Remote | undefined;
 	const tips: Tip[] = [], far: { branch: string; path: string }[] = [], problems: string[] = [];
 	const wanted = (branch: string) => tickets.some((t) => branchNames(branch, t));
 	const originOf = async (dir: string) => (await git(ttt, dir, ["config", "--get", "remote.origin.url"])).stdout.trim();
@@ -110,6 +113,7 @@ export async function lookBranches(ttt: Ttt, project: Project, tickets: readonly
 	if (tickets.length > 0 && project.git && !project.mismatch) {
 		await read(project.checkout);
 		const top = project.checkout, origin = await originOf(top);
+		home = parseRemote(origin);
 		await each(await submodules(ttt, top), 4, async ({ path, url }) => {
 			// A worktree often has no submodules of its own; the main checkout's have the same branches.
 			const dir = [join(top, path), join(project.key, path)].find((d) => existsSync(join(d, ".git")));
@@ -122,6 +126,7 @@ export async function lookBranches(ttt: Ttt, project: Project, tickets: readonly
 	return {
 		tips: (ticket) => tips.filter((t) => branchNames(t.branch, ticket)).sort((a, b) => b.at - a.at),
 		far: (ticket) => far.filter((t) => branchNames(t.branch, ticket)),
+		home,
 		problems: problems.sort(),
 	};
 }

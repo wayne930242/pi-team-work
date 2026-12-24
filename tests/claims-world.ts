@@ -43,6 +43,9 @@ export const main = (over: Owner = {}): Owner => ({ kind: "main", relation: "doi
 /** The local store's record of the user's own claim at the source: nobody's session. */
 export const userClaim = (item = "p_userclaim22"): Owner => ({ kind: "pool", relation: "claimed", match: "ticket", item, evidence: [{ source: "pool", state: "claimed" }] });
 
+/** That record as sb's pool lists it: held by a person at the source. */
+export const userRecord = (ticket: string, item = "p_userclaim22") => ({ v: 1, id: item, state: "claimed", holder: { kind: "user", user: "me" }, task: { subject: `${ticket}: work`, metadata: { ticket } }, history: [] });
+
 /** An item sb gave back `days` ago. */
 export function givenBack(ticket: string, days: number, over: Record<string, unknown> = {}): Record<string, unknown> {
 	const at = NOW - days * DAY;

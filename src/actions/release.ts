@@ -8,7 +8,7 @@
 import { age, type Clock, DAY, fold, mentions, oneLine, text } from "../around.ts";
 import { boundTip, lookBranches } from "../branches.ts";
 import type { Project } from "../project.ts";
-import { askOwners, cameBack, type CameBack, describeBack, describeRow, holds, type PoolItem, type Sb } from "../sb.ts";
+import { askOwners, cameBack, type CameBack, describeBack, describeRow, holds, isRecordOnly, type PoolItem, type Sb } from "../sb.ts";
 import { readTicket, type TicketDoc } from "../ticket.ts";
 import { type Capabilities, dataOf, TeamWorkRefusal, type Ttt } from "../ttt.ts";
 import { JSON_TTT, statusNames } from "./claims.ts";
@@ -39,31 +39,35 @@ function ticketReasons({ ticket, handoffs }: TicketDoc, names: string[], progres
 	];
 }
 
-async function ownerReasons(sb: Sb, ticket: string, clock: Clock): Promise<string[]> {
+async function ownerReasons(sb: Sb, ticket: string, items: PoolItem[] | undefined, clock: Clock): Promise<string[]> {
 	const owners = (await askOwners(sb, [ticket], clock)).get(ticket);
 	if (!owners) return ["sb did not answer who has it"];
 	return [
 		...owners.rows.filter(holds).map(describeRow),
+		// The user's own claim at the source is a pool record that says so; a claim without a session that no record here explains may be anybody's.
+		...owners.rows.filter((r) => isRecordOnly(r) && r.relation === "claimed" && !items?.some((i) => i.id === r.item && i.userHeld)).map((r) => `${r.item ?? "its pool item"} is claimed, and this project's pool does not say by whom`),
 		...owners.peers.flatMap((p) => (p.hit ? [`it is held on ${p.device}${p.relation ? ` (${p.relation})` : ""}`] : p.listed ? [`it is on a list on ${p.device}`] : [])),
 		...owners.silent.map((s) => `${s.device} did not say (${s.why})`),
 		...(owners.gaps.length > 0 ? [`sb could not read ${owners.gaps.join(", ")}`] : []),
 	];
 }
 
-function poolReasons(items: PoolItem[] | undefined, ticket: string, now: number): { why: string[]; back?: CameBack; item?: PoolItem } {
+const isOf = (item: PoolItem, ticket: string) => (item.ticket !== undefined && fold(item.ticket) === fold(ticket)) || mentions(item.subject, ticket);
+
+function poolReasons(items: PoolItem[] | undefined, ticket: string, now: number): { why: string[]; back?: CameBack } {
 	if (!items) return { why: ["sb did not answer what is in the pool"] };
-	const own = items.filter((i) => (i.ticket !== undefined && fold(i.ticket) === fold(ticket)) || mentions(i.subject, ticket));
+	const own = items.filter((i) => isOf(i, ticket));
 	const busy = own.filter((i) => !["open", "done", "dropped"].includes(i.state) && !i.userHeld);
 	if (busy.length > 0) return { why: busy.map((i) => `pool item ${i.id} is ${i.state}`) };
 	const waiting = own.filter((i) => i.state === "open"), back = cameBack(waiting, ticket), since = Math.max(...waiting.flatMap((i) => i.since ?? []));
 	if (!back) return { why: ["nobody gave its work back to the pool; only work that came back and that nobody took for a day goes to Todo"] };
 	if (now - since < UNTAKEN_MS) return { why: [`its work came back ${age(now - since)} ago; it goes to Todo after a day`] };
-	return { why: [], back, item: waiting.find((i) => i.id === back.item) };
+	return { why: [], back };
 }
 
 async function branchReasons(ttt: Ttt, project: Project, ticket: string, items: PoolItem[], now: number): Promise<string[]> {
 	const look = await lookBranches(ttt, project, [ticket]), recent = (branch: string, at: number) => (now - at < RECENT_MS ? [`${oneLine(branch, 80)} has a commit of ${age(now - at)} ago`] : []);
-	const bound = await Promise.all(items.flatMap((i) => (i.bound && ((i.ticket !== undefined && fold(i.ticket) === fold(ticket)) || mentions(i.subject, ticket)) ? [boundTip(ttt, i.bound)] : [])));
+	const bound = await Promise.all(items.flatMap((i) => (i.bound && i.state === "open" && isOf(i, ticket) ? [boundTip(ttt, i.bound)] : [])));
 	return [...new Set([
 		...look.tips(ticket).flatMap((t) => recent(t.branch, t.at)),
 		...bound.flatMap((b) => ("unread" in b ? [oneLine(b.unread, 200)] : recent(b.branch, b.at))),
@@ -95,13 +99,13 @@ export async function release(ttt: Ttt, given: string, caps: Capabilities, look:
 	];
 	if (first.length > 0 || !sb || !progress || !todo) return stays(id, first);
 
-	const [owners, items] = await Promise.all([ownerReasons(sb, id, clock), sb.items()]), pool = poolReasons(items, id, clock.now());
+	const items = await sb.items(), owners = await ownerReasons(sb, id, items, clock), pool = poolReasons(items, id, clock.now());
 	if (owners.length > 0 || pool.why.length > 0) return stays(id, [...owners, ...pool.why]);
 	const slow = [...await branchReasons(ttt, look.project, id, items ?? [], clock.now()), ...await orderReasons(ttt, id)];
 	if (slow.length > 0) return stays(id, slow);
 
 	// Fetching took a while; whoever took it since keeps it.
-	const [ownersNow, itemsNow] = await Promise.all([ownerReasons(sb, id, clock), sb.items()]), poolNow = poolReasons(itemsNow, id, clock.now());
+	const itemsBefore = await sb.items(), ownersNow = await ownerReasons(sb, id, itemsBefore, clock), itemsNow = await sb.items(), poolNow = poolReasons(itemsNow, id, clock.now());
 	const again = [...ownersNow, ...poolNow.why, ...ticketReasons(await readTicket(ttt, id), names, progress)];
 	if (again.length > 0 || !poolNow.back) return stays(id, again);
 	await dataOf(ttt, ["status", id, "--set", "todo"], "status");

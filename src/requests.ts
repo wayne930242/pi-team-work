@@ -8,9 +8,13 @@ export interface OpenRequest {
 	touched: number;
 }
 
-/** undefined: not read (another host, no CLI, no login, or an answer of another shape). */
-export async function openRequests(ttt: Ttt, remote: Remote | undefined, branch: string): Promise<OpenRequest[] | undefined> {
-	if (!remote || branch.startsWith("-")) return undefined;
+/**
+ * undefined: not read (another host, no CLI, no login, or an answer of another
+ * shape). Only the host of the project's own origin is asked: gh and glab may
+ * send a token from the environment to whatever host they are pointed at.
+ */
+export async function openRequests(ttt: Ttt, remote: Remote | undefined, branch: string, home: Remote | undefined): Promise<OpenRequest[] | undefined> {
+	if (!remote || remote.host !== home?.host || branch.startsWith("-")) return undefined;
 	const { host, path } = remote;
 	const ask: [string, string[]] | undefined = host.includes("github")
 		? ["gh", ["pr", "list", "--repo", host === "github.com" ? path : `${host}/${path}`, "--head", branch, "--state", "open", "--json", "number,updatedAt"]]

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ago, DAY, type FakeTicket, givenBack, main, NOW, project, userClaim, world, type WorldOptions } from "./claims-world.ts";
+import { ago, DAY, type FakeTicket, givenBack, main, NOW, project, userClaim, userRecord, world, type WorldOptions } from "./claims-world.ts";
 import { handoffBlock } from "./helpers.ts";
 
 const MP1: FakeTicket = { id: "MP-1", status: "In Progress" };
-const free: WorldOptions = { tickets: [MP1], sb: { owners: { "MP-1": { owners: [userClaim(), { kind: "pool", relation: "open", match: "ticket", item: "p_givenback22", evidence: [] }] } }, items: [givenBack("MP-1", 1.5)] } };
+const free: WorldOptions = { tickets: [MP1], sb: { owners: { "MP-1": { owners: [userClaim(), { kind: "pool", relation: "open", match: "ticket", item: "p_givenback22", evidence: [] }] } }, items: [givenBack("MP-1", 1.5), userRecord("MP-1")] } };
 const WRITE = [["status", "MP-1", "--set", "todo", "--json"]];
 const owners = (...list: Record<string, unknown>[]) => ({ ...free, sb: { ...(free.sb as object), owners: { "MP-1": { owners: list } } } });
-const items = (...list: Record<string, unknown>[]) => ({ ...free, sb: { ...(free.sb as object), items: list } });
+const items = (...list: Record<string, unknown>[]) => ({ ...free, sb: { ...(free.sb as object), items: [...list, userRecord("MP-1")] } });
 const answer = (over: Record<string, unknown>) => ({ ...free, sb: { ...(free.sb as object), owners: { "MP-1": { owners: [], ...over } } } });
 
 test("a ticket given back that stood a day untaken goes to Todo by one status write and nothing else", async () => {
@@ -42,6 +42,7 @@ stays("a live main has it on its list", owners(main({ relation: "next", match: "
 stays("a main that died has it still", owners(main({ state: "dead" })), /has it \(doing, dead\)/);
 stays("a session holds the local claim", owners({ kind: "pool", relation: "claimed", match: "ticket", session: "abc", evidence: [{ source: "ticket-claim" }] }), /has it \(claimed\)/);
 stays("a closed main's work can still be taken up", owners({ kind: "closeout", relation: "next", match: "ticket", state: "closed", session: "abc", evidence: [{ source: "closeout" }] }), /closeout/);
+stays("a claim that no pool item here explains", owners(userClaim("p_elsewhere22")), /p_elsewhere22 is claimed, and this project's pool does not say by whom/);
 stays("a car rides", owners({ kind: "car", relation: "riding", match: "ticket", train: "1224a", evidence: [] }), /a car is on its way \(riding, train 1224a\)/);
 stays("a car nobody can place", owners({ kind: "car", relation: "unknown", match: "ticket", evidence: [] }), /unknown/);
 stays("another device has it", answer({ peers: [{ device: "box-2", hit: true, relation: "waiting", name: "m" }] }), /held on box-2/);

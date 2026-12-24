@@ -69,6 +69,12 @@ test("start names what this session claimed before and has nothing running on", 
 	assert.match(text, /This session already claimed MP-2 \(5 d ago\), MP-7 \(4 h ago\), with no worker and no car on them\./);
 });
 
+test("start asks sb about six earlier claims at most: each question also goes to the other devices, which answer twelve a minute", async () => {
+	const w = world({ tickets: [MP1] });
+	await w.call({ action: "start", ticket: "MP-1" }, { branch: Array.from({ length: 20 }, (_, i) => started(`MP-${i + 10}`, 20 - i)) });
+	assert.deepEqual(w.calls.filter((c) => c[0] === "sb" && c[1] === "owner").map((c) => c[2]).sort(), ["MP-24", "MP-25", "MP-26", "MP-27", "MP-28", "MP-29"]);
+});
+
 test("start says nothing of earlier claims it cannot judge", async () => {
 	const branch = [started("MP-2", 5)];
 	for (const sb of ["none", { down: true }, { owners: { "MP-2": { owners: [mine()], partial: ["capacity"] } } }] as const) {

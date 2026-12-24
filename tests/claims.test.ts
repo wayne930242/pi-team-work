@@ -222,3 +222,27 @@ test("a long list keeps every ticket: the first sixty in full, the rest by id", 
 	assert.equal(text.split("\n").filter((l) => l.startsWith("- MP-")).length, 60);
 	assert.match(text, /- and 3 more: MP-61, MP-62, MP-63/);
 });
+
+test("only the host of the project's own origin is asked for requests: a submodule elsewhere never gets this user's login", async () => {
+	const repo = project(), far = repo.make("far");
+	far.branch("feat/MP-1", 16);
+	git(repo.work, ["submodule", "add", "-q", far.origin, "apps/far"]);
+	const hosted = { home: "https://github.com/acme/web.git", far: "https://gitlab.elsewhere.example/x/far.git" }, sub = join(repo.work, "apps/far");
+	git(repo.work, ["config", `url.${repo.origin}.insteadOf`, hosted.home]);
+	git(repo.work, ["remote", "set-url", "origin", hosted.home]);
+	git(sub, ["config", `url.${far.origin}.insteadOf`, hosted.far]);
+	git(sub, ["remote", "set-url", "origin", hosted.far]);
+	const w = await look({ git: repo, tickets: [review("MP-1")], requests: { "feat/MP-1": [{ iid: 7, updated_at: ago(1) }] } });
+	assert.ok(!w.calls.some(([a]) => a === "gh" || a === "glab"));
+	assert.match(w.row("MP-1"), /merge request not read/);
+});
+
+test("on GitLab the request's own field names are read", async () => {
+	const repo = project(), hosted = "git@gitlab.example.com:acme/group/web.git";
+	repo.branch("feat/MP-1", 16);
+	git(repo.work, ["config", `url.${repo.origin}.insteadOf`, hosted]);
+	git(repo.work, ["remote", "set-url", "origin", hosted]);
+	const w = await look({ git: repo, tickets: [review("MP-1")], requests: { "feat/MP-1": [{ iid: 7, updated_at: ago(12) }] } });
+	assert.match(w.row("MP-1"), /request 7 open, last touched 12 d ago/);
+	assert.ok(w.calls.some((c) => c[0] === "glab" && c.includes("https://gitlab.example.com/acme/group/web")));
+});
