@@ -8,6 +8,7 @@ import type { ExtensionAPI, ExtensionToolContext, ToolDefinition } from "@earend
 import { encode } from "@toon-format/toon";
 import { createTeamWork } from "../src/index.ts";
 import { type Runner, spawnRunner } from "../src/ttt.ts";
+import "./temp.ts";
 
 export const FIXTURES = fileURLToPath(new URL("./fixtures/", import.meta.url));
 export const FAKE_TTT = join(FIXTURES, "fake-ttt.mjs");
