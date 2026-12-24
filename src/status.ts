@@ -145,6 +145,14 @@ export function readWorkspace(dir: string, paths: TttPaths = legacyPaths(dir)): 
 	};
 }
 
+/** Every name the one current user goes by at the source, folded; empty when there is none, or more than one. */
+export function currentUserNames(paths: TttPaths): string[] {
+	const current = readToon(paths.local)?.current_user, keys = Array.isArray(current) ? current.map(String) : str(current) ? [String(current)] : [];
+	if (keys.length !== 1) return [];
+	const users = readToon(paths.config)?.users, entry = isRecord(users) ? users[keys[0]!] : undefined;
+	return isRecord(entry) ? ["id", "email", "login", "displayName"].flatMap((field) => str(entry[field])?.toLowerCase() ?? []) : [];
+}
+
 /** Where the workspace `dir`'s files are; without one, the legacy layout. */
 export type PathsLookup = (dir: string) => Promise<TttPaths>;
 

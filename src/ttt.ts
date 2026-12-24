@@ -30,6 +30,8 @@ export interface RunOptions {
 	cwd: string;
 	env: NodeJS.ProcessEnv;
 	signal?: AbortSignal;
+	/** Milliseconds; TIMEOUT_MS without one. */
+	timeout?: number;
 }
 
 export type Runner = (bin: string, args: string[], options: RunOptions) => Promise<RunResult>;
@@ -37,16 +39,16 @@ export type Runner = (bin: string, args: string[], options: RunOptions) => Promi
 const TIMEOUT_MS = 180_000;
 
 /** Runs a program without a shell and with stdin closed, so nothing can wait on a prompt. */
-export const spawnRunner: Runner = (bin, args, { cwd, env, signal }) =>
+export const spawnRunner: Runner = (bin, args, { cwd, env, signal, timeout = TIMEOUT_MS }) =>
 	new Promise((resolve, reject) => {
 		const child = execFile(
 			bin,
 			args,
-			{ cwd, env, signal, timeout: TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024, encoding: "utf8" },
+			{ cwd, env, signal, timeout, maxBuffer: 32 * 1024 * 1024, encoding: "utf8" },
 			(error, stdout, stderr) => {
 				if (error && typeof error.code !== "number") {
 					if (error.code === "ENOENT") reject(new TeamWorkRefusal(`${bin} was not found.`));
-					else if (error.killed) reject(new TeamWorkRefusal(`${bin} ${args[0] ?? ""} did not finish within ${TIMEOUT_MS / 1000} s.`));
+					else if (error.killed) reject(new TeamWorkRefusal(`${bin} ${args[0] ?? ""} did not finish within ${timeout / 1000} s.`));
 					else reject(error);
 					return;
 				}
@@ -131,20 +133,21 @@ export interface Ttt {
 	readonly bin: string;
 	readonly cwd: string;
 	/** Runs ttt and returns whatever it printed and its exit code. */
-	run(args: string[]): Promise<RunResult>;
+	run(args: string[], options?: { timeout?: number }): Promise<RunResult>;
 	/** Runs ttt and refuses with its output when it exits non-zero. */
 	ok(args: string[], what: string): Promise<RunResult>;
 	/** Runs a program other than ttt (git) in the same folder. */
-	exec(bin: string, args: string[]): Promise<RunResult>;
+	exec(bin: string, args: string[], options?: { env?: NodeJS.ProcessEnv; timeout?: number }): Promise<RunResult>;
 }
 
 export function createTtt(runner: Runner, env: NodeJS.ProcessEnv, cwd: string, signal?: AbortSignal): Ttt {
 	const bin = env.TTT_BIN?.trim() || "ttt";
 	const childEnv = { ...env, NO_COLOR: "1" };
-	const exec = (program: string, args: string[]) => runner(program, args, { cwd, env: childEnv, signal });
-	const run = async (args: string[]) => {
+	const exec: Ttt["exec"] = (program, args, options = {}) =>
+		runner(program, args, { cwd, env: { ...childEnv, ...options.env }, signal, ...(options.timeout !== undefined ? { timeout: options.timeout } : {}) });
+	const run: Ttt["run"] = async (args, options) => {
 		try {
-			return await exec(bin, args);
+			return await exec(bin, args, options);
 		} catch (error) {
 			if (error instanceof TeamWorkRefusal && error.message === `${bin} was not found.`) {
 				throw new TeamWorkRefusal(`ttt was not found (${bin}). Install it with \`${UPGRADE}\`, or set TTT_BIN to its path.`);
@@ -163,6 +166,22 @@ export function createTtt(runner: Runner, env: NodeJS.ProcessEnv, cwd: string, s
 			return result;
 		},
 	};
+}
+
+const said = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && !value.includes("\0");
+
+/** The data of one `--json` run. Command and envelope version must match, else what ttt did is not known. */
+export async function dataOf(ttt: Ttt, args: string[], command: string): Promise<Record<string, unknown>> {
+	const result = await ttt.run([...args, "--json"]);
+	let doc: unknown;
+	try { doc = JSON.parse(result.stdout); } catch { /* No usable envelope. */ }
+	if (isRecord(doc) && doc.v === 1 && doc.command === command) {
+		if (result.code === 0 && doc.ok === true && isRecord(doc.data)) return doc.data;
+		if (doc.ok === false && isRecord(doc.error) && said(doc.error.message)) {
+			throw new TeamWorkRefusal(`ttt ${command} (exit ${result.code}): ${doc.error.message}`);
+		}
+	}
+	throw new TeamWorkRefusal(`Cannot verify ttt ${command} (exit ${result.code}). Check the tracker before retrying.`);
 }
 
 /**
