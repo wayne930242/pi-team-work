@@ -63,13 +63,16 @@ It needs pi-straw-boss, and leaves the ticket alone when any of these holds or c
 
 - its work is not in the pool, or came back less than a day ago
 - a main, a car, a pool item, a work order or another device has it, or a main that closed within the last day did
-- another device did not answer, or is never asked because the project is not shared with it
+- another device did not answer or was not asked: the project is not shared with it, one side lacks dispatch trust, its pi-straw-boss is too old, or the ticket's project is not known here
 - a branch of it has a commit from the last 3 days
 - it carries a handoff newer than its work's last claim or return, is not In Progress, or is assigned to anyone else
 
+A remote that does not answer counts as unread if it is origin, or if a branch of the ticket was fetched from it before.
+Any other is left out, and the reply names it.
+
 Two limits come from ttt:
 
-- It has no write that holds only while the ticket is unchanged. `release` therefore reads again after the write, and names whoever took the ticket meanwhile and what to do. A ticket closed in that same moment goes back to Todo.
+- It has no write that holds only while the ticket is unchanged. `release` therefore reads again after the write, and names whoever took the ticket meanwhile and what to do. If other devices answered, it first waits until they can be asked anew, up to 15 seconds. A ticket closed in that same moment goes back to Todo.
 - `ttt status` does not tell the work store that the claim ended. Until it does, this computer's pool refuses the ticket's ID; claim the item that was given back instead. The reply names it.
 
 When pi-straw-boss gave the work back, `start` and `pickup` say when and why, also in the todo seed.

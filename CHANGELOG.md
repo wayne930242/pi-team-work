@@ -3,13 +3,13 @@
 ## Unreleased
 
 - New read-only `claims` action: your tickets that stand still. It lists In Progress tickets without an owner or without work for 3 days, In Review tickets with no car, owner or activity for 7 days, and Done tickets whose own checklist has open boxes. A device that did not answer is named and never counts as “no owner”; a long list is asked in batches, oldest claims first. It needs ttt 3.22.0; owners and cars need pi-straw-boss.
-- New `release` action: one ticket from In Progress back to Todo, status only, when its work stood in pi-straw-boss's pool for a day and nobody has it. Anything that cannot be read keeps the ticket as it is. It reads again after the write and names whoever took the ticket meanwhile.
+- New `release` action: one ticket from In Progress back to Todo, status only, when its work stood in pi-straw-boss's pool for a day and nobody has it. Anything that cannot be read keeps the ticket as it is. It reads again after the write, with a new question to the other devices, and names whoever took the ticket meanwhile. A remote other than origin that does not answer, and from which no branch of the ticket was ever fetched, is named and left out.
 - `pickup` returns the todo seed, so a ticket can go on a list without a claim.
 - `start` and `pickup` say when and why work was given back to the pool. `start` also names tickets this session claimed before that have no worker and no car, with the call that gives them back; this needs a pi-straw-boss with `owner --here`.
 - `start`, `pickup` and `claims` run `ttt sync` once a day per project when ttt lists `work-store`.
 
 - 新增唯讀的 `claims`：列出你名下停滯的任務，包括沒有人在做或 3 天沒有進展的 In Progress、7 天沒有動靜也沒有人負責的 In Review，以及核對清單還有未勾選項目的 Done。需要 ttt 3.22.0；沒有回答的裝置會寫出名稱，不會當成沒有人負責；清單很長時分批詢問，認領最久的優先。負責人與合併列車的資料需要 pi-straw-boss。
-- 新增 `release`：工作交回 pi-straw-boss 工作池滿一天仍沒有人接手時，把任務從 In Progress 移回 Todo，只改狀態。有任何資料讀不到，任務就維持原狀。寫入後會再讀一次，寫出是否有人剛好接手。
+- 新增 `release`：工作交回 pi-straw-boss 工作池滿一天仍沒有人接手時，把任務從 In Progress 移回 Todo，只改狀態。有任何資料讀不到，任務就維持原狀。寫入後會再讀一次，也重新詢問其他裝置，寫出是否有人剛好接手。origin 以外的遠端沒有回應，而且從沒擷取過這張任務的分支時，會寫出名稱並略過。
 - `pickup` 會回傳建立待辦項目所需的資料，不必認領就能先排進清單。
 - `start` 和 `pickup` 會說明工作交回工作池的時間和原因；`start` 也會列出這個工作階段先前認領、但沒有人在做也沒有排進合併列車的任務，並附上交回的指令；這需要 `owner` 支援 `--here` 的 pi-straw-boss。
 - ttt 提供 `work-store` 時，`start`、`pickup` 和 `claims` 每天會替每個專案執行一次 `ttt sync`。
