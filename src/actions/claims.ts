@@ -11,7 +11,7 @@ import { age, type Clock, DAY, each, fold, oneLine, record, text } from "../arou
 import { type BranchLook, lookBranches, type Tip } from "../branches.ts";
 import type { Project } from "../project.ts";
 import { type OpenRequest, openRequests } from "../requests.ts";
-import { askInBatches, cameBack, describeRow, isCar, type OwnerRow, type Owners, type Sb, works } from "../sb.ts";
+import { askInBatches, cameBack, describeRow, isCar, type Left, NOT_ASKED, type OwnerRow, type Owners, type Sb, works } from "../sb.ts";
 import { readTicket, type TicketDoc } from "../ticket.ts";
 import { type Capabilities, dataOf, TeamWorkRefusal, type Ttt } from "../ttt.ts";
 import type { ActionResult } from "./types.ts";
@@ -83,9 +83,11 @@ interface Facts {
 }
 /** What a row says of its owner, for the closing words. */
 type Holding = "free" | "unsure" | "held";
+/** Why a ticket was not put to the other devices. */
+const BECAUSE: Partial<Record<Left, string>> = { time: "those answer a few tickets a minute and the oldest claims went first", "no answers": "none answered about the ones before them" };
 
-/** `box-2 did not say (no answer), box-3 is never asked`. */
-const silence = (silent: Owners["silent"]) => silent.map((s) => (s.why === "not asked" ? `${s.device} is never asked` : `${s.device} did not say (${s.why})`)).sort().join(", ") || undefined;
+/** `box-2 did not say (no answer), box-3 was not asked`. */
+const silence = (silent: Owners["silent"]) => silent.map((s) => (s.why === "not asked" ? `${s.device} was not asked` : `${s.device} did not say (${s.why})`)).sort().join(", ") || undefined;
 
 export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): Promise<ActionResult> {
 	const { clock, sb } = look;
@@ -116,8 +118,9 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 		return claims.length > 0 ? Math.max(...claims) : branches.tips(id)[0]?.at ?? Number.MAX_SAFE_INTEGER;
 	};
 	const others = ids.filter((id) => !here.get(id)?.rows.some(works)).map((id) => ({ id, at: claimedAt(id) })).sort((a, b) => a.at - b.at).map((x) => x.id);
-	const asked = sb ? await askInBatches(sb, others, clock) : { found: new Map<string, Owners>(), left: [] };
-	const notAsked = new Set(asked.left.filter((id) => here.get(id) && !asked.found.has(id)));
+	const asked = sb ? await askInBatches(sb, others, clock) : { found: new Map<string, Owners>(), left: new Map<string, Left>() };
+	/** Why the other devices said nothing of a ticket; undefined when sb put it to them. */
+	const leftOf = (id: string) => (asked.found.has(id) ? undefined : asked.left.get(id));
 	const now = clock.now(), docs = new Map<string, Promise<TicketDoc | undefined>>();
 	const docOf = (id: string) => {
 		const read = docs.get(id) ?? readTicket(ttt, id).catch((error: unknown) => {
@@ -136,7 +139,7 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 
 	const factsOf = (id: string): Facts => {
 		const owners = asked.found.get(id) ?? here.get(id), live = owners?.rows.filter(works) ?? [], read = owners !== undefined && owners.gaps.length === 0 && !owners.rows.some((r) => isCar(r) && r.relation === "unknown");
-		const owner = live.find((r) => !isCar(r)) ?? live[0], device = owners?.peers.find((p) => p.hit)?.device, silent = notAsked.has(id) ? "other devices not asked" : silence(owners?.silent ?? []);
+		const owner = live.find((r) => !isCar(r)) ?? live[0], device = owners?.peers.find((p) => p.hit)?.device, left = leftOf(id), silent = left === "failed" ? "sb did not answer about the other devices" : left ? "other devices not asked" : silence(owners?.silent ?? []);
 		return { owners, read, owner, device, silent, free: read && !owner && !device && !silent, tips: branches.tips(id) };
 	};
 	/** The newest commit, or without a branch the last comment; undefined when neither tells. */
@@ -151,7 +154,7 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 	const far = (id: string) => branches.far(id).map((b) => `${oneLine(b.branch, 80)} (${oneLine(b.path, 60)}) has no checkout here`);
 	const settle = (id: string, f: Facts) => {
 		if (sb && !f.read) unread.push(id);
-		else if (f.silent && !f.owner && !f.device && !notAsked.has(id)) unsaid.set(f.silent, [...(unsaid.get(f.silent) ?? []), id]);
+		else if (f.silent && !f.owner && !f.device && !leftOf(id)) unsaid.set(f.silent, [...(unsaid.get(f.silent) ?? []), id]);
 	};
 
 	const none = { progress: `no owner`, review: "no owner, no car" };
@@ -190,11 +193,25 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 	});
 
 	if (open.length > 0 && !sb) notes.unshift("owners not known: sb is not here, so only age decided");
-	else if (unread.length > 0) notes.unshift(`owners not known for ${named(unread)}: sb did not answer in full, so only age decided`);
+	else {
+		const blank = (id: string) => !here.get(id) && leftOf(id) !== undefined && leftOf(id) !== "failed", part = unread.filter((id) => !blank(id));
+		if (part.length > 0) notes.unshift(`owners not known for ${named(part)}: sb did not answer in full, so only age decided`);
+		for (const [why, because] of Object.entries(BECAUSE) as [Left, string][]) {
+			const ids = unread.filter((id) => blank(id) && leftOf(id) === why);
+			if (ids.length > 0) notes.push(`owners not known for ${named(ids)}: sb gave no answer for this computer alone (\`owner --here\`), and the other devices were not asked, because ${because}; only age decided`);
+		}
+	}
 	for (const [who, of] of [...unsaid].sort(([a], [b]) => a.localeCompare(b))) notes.push(`no owner here, ${who}: ${named(of.sort(byId.compare), ROWS)}`);
-	if (notAsked.size > 0) notes.push(`${notAsked.size} ticket${notAsked.size === 1 ? " was" : "s were"} not put to the other devices, which answer a few a minute; the oldest claims went first: ${named([...notAsked].sort(byId.compare), ROWS)}`);
+	if ([...unsaid.keys()].some((who) => who.includes("was not asked"))) notes.push(`a device is not asked when ${NOT_ASKED}`);
+	// Of these this computer's own answer is known, and only that.
+	const partly = (why: Left) => ids.filter((id) => here.get(id) && leftOf(id) === why).sort(byId.compare), failed = partly("failed"), notAsked = (Object.keys(BECAUSE) as Left[]).flatMap(partly);
+	if (failed.length > 0) notes.push(`sb did not answer about the other devices for ${named(failed, ROWS)}: somebody there may have ${failed.length === 1 ? "it" : "them"}`);
+	for (const [why, because] of Object.entries(BECAUSE) as [Left, string][]) {
+		const of = partly(why);
+		if (of.length > 0) notes.push(`${of.length} ticket${of.length === 1 ? " was" : "s were"} not put to the other devices, because ${because}: ${named(of, ROWS)}`);
+	}
 	notes.push(...problemsOf(branches));
-	return report(listed, elsewhere, notes, { progress: progress.length, review: review.length, closed: closed.length }, names, scopeOf(config), holdings, [...notAsked]);
+	return report(listed, elsewhere, notes, { progress: progress.length, review: review.length, closed: closed.length }, names, scopeOf(config), holdings, notAsked);
 }
 
 const byId = new Intl.Collator("en", { numeric: true });

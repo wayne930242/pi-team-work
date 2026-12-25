@@ -151,7 +151,7 @@ test("C3-F001: silence is never nobody: a silent device is named in the row, age
 	const { ids, row, text } = await look({ git: repo, tickets: [progress("MP-1"), progress("MP-2"), review("MP-3")], sb: { owners: { "MP-1": silent("rate limited"), "MP-2": silent("no answer"), "MP-3": silent("not asked") } } });
 	assert.deepEqual(ids, ["MP-2", "MP-3"], "MP-1 had a commit an hour ago: the box may well be at it");
 	assert.match(row("MP-2"), /no owner here, box-2 did not say \(no answer\) · last commit 9 d ago/);
-	assert.match(row("MP-3"), /no owner, no car here, box-2 is never asked · last commit 9 d ago/);
+	assert.match(row("MP-3"), /no owner, no car here, box-2 was not asked · last commit 9 d ago/);
 	assert.match(text, /no owner here, box-2 did not say \(rate limited\): MP-1$/m);
 	assert.doesNotMatch(text, FREE);
 	assert.match(text, ASK);
@@ -197,6 +197,42 @@ test("C3-F001: one that is worked on here costs the devices nothing, and a devic
 	assert.ok(off.took() < 60_000);
 	assert.deepEqual(off.ids, []);
 	assert.match(off.text, /24 tickets were not put to the other devices/);
+});
+
+test("R2-F008: the reasons are true: a device that is off is not called slow, one that was not asked not shut out for ever, and an sb without --here is named as that", async () => {
+	const off = await look({ tickets: many(30), sb: { box: { limit: 6, silent: true } } });
+	assert.match(off.text, /24 tickets were not put to the other devices, because none answered about the ones before them: MP-7, /);
+	assert.doesNotMatch(off.text, /a few/);
+	const slow = await look({ tickets: many(40), sb: { box: { limit: 6 } } });
+	assert.match(slow.text, /tickets were not put to the other devices, because those answer a few tickets a minute and the oldest claims went first: MP-/);
+	const none = { owners: [], unknown: [{ device: "box-2", why: "not asked" }] };
+	const { text, row } = await look({ tickets: [progress("MP-1", { notes: [9] }), progress("MP-2", { notes: [1] })], sb: { owners: { "MP-1": none, "MP-2": none } } });
+	assert.match(row("MP-1"), /no owner here, box-2 was not asked · /);
+	assert.match(text, /^- no owner here, box-2 was not asked: MP-1, MP-2$/m);
+	assert.match(text, /^- a device is not asked when the project is not shared with it, one side lacks dispatch trust, its sb is too old for it, or sb here cannot tell the ticket's project$/m);
+	const old = await look({ tickets: many(40), sb: { old: true, box: { limit: 12 } } });
+	assert.match(old.text, /owners not known for MP-[^:]*: sb gave no answer for this computer alone \(`owner --here`\), and the other devices were not asked, because those answer a few tickets a minute and the oldest claims went first; only age decided/);
+	assert.doesNotMatch(old.text, /did not answer in full/);
+	assert.match((await look({ tickets: [progress("MP-1")], sb: { down: true } })).text, /owners not known for MP-1: sb did not answer in full/);
+});
+
+test("R2-F001: a ticket whose owner call failed is known to nobody as free: the row and the notes say that sb did not answer", async () => {
+	// The first call for MP-2 fails, or the second one, after its device was still answering.
+	for (const failing of [1, 2]) {
+		let calls = 0;
+		const w = world({ tickets: [progress("MP-1", { notes: [9] }), progress("MP-2", { notes: [9] }), progress("MP-3", { notes: [1] })], sb: { box: { limit: 6, holds: ["MP-2", "MP-3"] } } });
+		w.hooks.before = ([a, b, id, option]) => {
+			const about = a === "sb" && b === "owner" && option !== "--here" ? id : undefined;
+			w.state.down = (about === "MP-2" && ++calls === failing) || about === "MP-3";
+		};
+		const { text, details } = await w.call({ action: "claims" });
+		assert.deepEqual(details.listed, [{ ticket: "MP-1", group: "progress" }, { ticket: "MP-2", group: "progress" }]);
+		assert.match(text, /^- MP-1 «Page MP-1» no owner · /m);
+		assert.match(text, /^- MP-2 «Page MP-2» no owner here, sb did not answer about the other devices · /m);
+		assert.match(text, /^- sb did not answer about the other devices for MP-2, MP-3: somebody there may have them$/m);
+		assert.match(text, ASK);
+		assert.doesNotMatch(text, /were not put to/, "they were, and sb failed");
+	}
 });
 
 test("R2-F003: an aborted claims ends at once, also while it waits for the next batch", async () => {

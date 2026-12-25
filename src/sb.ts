@@ -187,41 +187,61 @@ export async function askOwners(sb: Sb, tickets: readonly string[], clock: Clock
 	return found;
 }
 
+/** When sb puts no question to a device ("not asked"); as sb does not say which of these it is. */
+export const NOT_ASKED = "the project is not shared with it, one side lacks dispatch trust, its sb is too old for it, or sb here cannot tell the ticket's project";
+
 /** Half of what a device answers in a minute; the other half is for the starts, which must not begin what it holds. */
 const BATCH = 6;
 const MINUTE = 60_000;
 /** How long one look goes on asking devices. */
 const ASKING_MS = 4 * MINUTE;
 
+/** Why nothing is known of the other devices for a ticket: sb did not answer, no device answered about the ones before it, or the time ran out. */
+export type Left = "failed" | "no answers" | "time";
+
 /**
  * The owners of a list of tickets, the first ones first: six a minute, each
  * six read again while sb still has their answers. It ends after a fair time,
- * and early when no device answers at all. `left`: what was not put to them,
- * or, when it is in `found` too, to one that had no answer to give any more.
+ * and early when no device answers at all. `left`: what they said nothing of,
+ * and why; one that is in `found` too met a device with no answer to give any more.
  */
-export async function askInBatches(sb: Sb, tickets: readonly string[], clock: Clock): Promise<{ found: Map<string, Owners>; left: string[] }> {
-	const found = new Map<string, Owners>(), end = clock.now() + ASKING_MS;
+export async function askInBatches(sb: Sb, tickets: readonly string[], clock: Clock): Promise<{ found: Map<string, Owners>; left: Map<string, Left> }> {
+	const found = new Map<string, Owners>(), left = new Map<string, Left>(), end = clock.now() + ASKING_MS;
+	const leave = (ids: readonly string[], why: Left) => ids.forEach((id) => left.set(id, why));
 	let queue = [...tickets];
 	while (queue.length > 0) {
 		const batch = queue.slice(0, BATCH), rest = queue.slice(BATCH), answers = await askOwners(sb, batch, clock), limited: string[] = [], whys = new Set<string>();
 		let heard = false;
 		for (const id of batch) {
 			const owners = answers.get(id);
-			if (!owners) continue;
+			if (!owners) {
+				left.set(id, "failed");
+				continue;
+			}
 			found.set(id, owners);
 			heard ||= owners.peers.length > 0;
 			for (const s of owners.silent) whys.add(s.why);
 			if (owners.silent.some((s) => s.why === "rate limited") && !owners.peers.some((p) => p.hit)) limited.push(id);
 		}
-		if (![...answers.values()].some(Boolean)) return { found, left: queue };
+		if (![...answers.values()].some(Boolean)) {
+			leave(rest, "failed");
+			break;
+		}
 		queue = [...limited, ...rest];
 		const used = heard || [...whys].some((w) => w !== "not asked");
-		if (queue.length === 0 || (used && !heard && !whys.has("rate limited"))) break;
+		if (used && !heard && !whys.has("rate limited")) {
+			leave(queue, "no answers");
+			break;
+		}
+		if (queue.length === 0) break;
 		if (!used) continue;
-		if (clock.now() + MINUTE > end) break;
+		if (clock.now() + MINUTE > end) {
+			leave(queue, "time");
+			break;
+		}
 		await clock.sleep(MINUTE);
 	}
-	return { found, left: queue };
+	return { found, left };
 }
 
 /** When and why work on the ticket last came back to the pool, by the items that are not ended. */
