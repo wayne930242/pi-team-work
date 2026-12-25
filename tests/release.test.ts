@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ago, DAY, type FakeTicket, givenBack, main, NOW, project, userClaim, userRecord, world, type WorldOptions } from "./claims-world.ts";
+import { ago, clones, DAY, type FakeTicket, fork, givenBack, main, NOW, project, userClaim, userRecord, world, type WorldOptions } from "./claims-world.ts";
 import { handoffBlock } from "./helpers.ts";
 
 const MP1: FakeTicket = { id: "MP-1", status: "In Progress" };
@@ -66,7 +66,7 @@ for (const status of ["Todo", "In Review", "Done"]) stays(`it is ${status}`, { .
 stays("this workspace keeps status changes to itself", { ...free, config: { statusSource: "local" } }, /status_source/);
 stays("an older ttt", { ...free, features: ["show-toon", "handoff"] }, /ttt 3\.22/);
 stays("a local board", { ...free, source: "local" }, /local board/);
-stays("a work order holds it", { ...free, fail: { order: { code: 1, stdout: "", stderr: "broken" } } }, /work orders/);
+stays("the work orders cannot be read", { ...free, fail: { order: { code: 1, stdout: "", stderr: "broken" } } }, /work orders/);
 
 test("C3-F005: a closed main's record that was taken over, or is over a day old, holds nothing: sb opens neither again", async () => {
 	const taken = { how: "adopt", by: "new-main", at: ago(20) };
@@ -124,6 +124,20 @@ test("C3-F003: who took it and is In Progress again needs nothing", async () => 
 test("C3-F006: the reply says that the pool gives the work by its item, not by its ticket", async () => {
 	const { text } = await world(free).call({ action: "release", ticket: "MP-1" });
 	assert.match(text, /its work is still in the pool: claim it there as p_givenback22, not by the ticket, which this computer keeps as claimed/);
+});
+
+test("C3-F004: a recent commit at any remote of this clone, or in another clone of a submodule, keeps the ticket", async () => {
+	for (const fetched of [true, false]) {
+		const git = project();
+		fork(git, "fix/MP-1-x", 0.05, fetched);
+		const { text, details } = await world({ ...free, git }).call({ action: "release", ticket: "MP-1" });
+		assert.equal(details.released, false, `fetched ${fetched}`);
+		assert.match(text, /fix\/MP-1-x has a commit of 1 h ago/);
+	}
+	const git = project();
+	clones(git, "fix/MP-1-y", 0.05);
+	const { text } = await world({ ...free, git }).call({ action: "release", ticket: "MP-1" });
+	assert.match(text, /fix\/MP-1-y has a commit of 1 h ago/);
 });
 
 test("not released: a branch that names it, or the one its todo was bound to, has a commit of the last three days", async () => {

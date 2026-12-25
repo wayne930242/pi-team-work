@@ -97,6 +97,27 @@ export function project() {
 	return { root, make, ...make("work") };
 }
 
+/** A second remote of the clone, someone's fork, with one branch of `days` ago that was fetched or not. */
+export function fork(repo: ReturnType<typeof project>, ref: string, days: number, fetched: boolean) {
+	const other = repo.make("fork");
+	other.branch(ref, days);
+	git(repo.work, ["remote", "add", "fork", other.origin]);
+	if (fetched) git(repo.work, ["fetch", "-q", "fork"]);
+	return other;
+}
+
+/** A submodule and a linked worktree of the project, whose own clone of it has a commit nobody pushed. */
+export function clones(repo: ReturnType<typeof project>, ref: string, days: number) {
+	const app = repo.make("app"), linked = join(repo.root, "linked");
+	git(repo.work, ["submodule", "add", "-q", app.origin, "apps/app"]);
+	git(repo.work, ["commit", "-qm", "app"], ago(90));
+	git(repo.work, ["worktree", "add", "-q", "--detach", linked]);
+	git(linked, ["submodule", "update", "-q", "--init"]);
+	git(join(linked, "apps/app"), ["commit", "-q", "--allow-empty", "-m", ref], ago(days));
+	git(join(linked, "apps/app"), ["branch", ref]);
+	return { app, linked };
+}
+
 export interface WorldOptions {
 	tickets?: FakeTicket[];
 	sb?: Partial<SbState> | "none";
@@ -129,7 +150,7 @@ export function world(options: WorldOptions = {}) {
 		writeFileSync(join(sbRoot, "package.json"), JSON.stringify({ name: "pi-straw-boss", version: "0.187.0" }));
 		writeFileSync(cli, "");
 	}
-	const calls: string[][] = [], slept: number[] = [], asked = new Map<string, number>();
+	const calls: string[][] = [], gits: string[][] = [], slept: number[] = [], asked = new Map<string, number>();
 	let passed = 0;
 	const now = () => NOW + passed, sent: { id: string; at: number }[] = [];
 	/** What sb says of the box for one ticket, by the rules of its holder (src/link/holdowner.ts). */
@@ -148,6 +169,7 @@ export function world(options: WorldOptions = {}) {
 	const envelope = (command: string, data: unknown) => ok(JSON.stringify({ v: 1, command, ok: true, data }));
 
 	const runner: Runner = async (bin, argv, run) => {
+		if (bin === "git") gits.push(argv);
 		if (bin === "git") return spawnRunner("git", ["-c", "protocol.file.allow=always", ...argv], run);
 		const line = argv[0] === cli ? ["sb", ...argv.slice(1)] : bin === "gh" || bin === "glab" ? [bin, ...argv] : argv;
 		hooks.before?.(line);
@@ -176,7 +198,7 @@ export function world(options: WorldOptions = {}) {
 			case "capabilities": return ok(capsToon({ ttt: "4.2.1", features: options.features ?? FEATURES, workspace: { source: options.source ?? "linear", capabilities: { priorities: true } } }));
 			case "config":
 				if (argv[1] === "paths") return ok(JSON.stringify(Object.fromEntries(["project.toon", "config.toon", "local.toon", ".env", "cache.toon", "cycle.toon"].map((f) => [f === ".env" ? "env" : f.split(".")[0], join(ttt, f)]))));
-				return envelope("config show", { source: options.source ?? "linear", currentUser: "me", statusSource: "remote", statusTransitions: { todo: ["Todo", "Ready"], in_progress: "In Progress", testing: "In Review", done: "Done" }, ...options.config });
+				return envelope("config show", { source: options.source ?? "linear", team: "mp", teams: ["mp"], currentUser: "me", statusSource: "remote", statusTransitions: { todo: ["Todo", "Ready"], in_progress: "In Progress", testing: "In Review", done: "Done" }, ...options.config });
 			case "sync": return ok("synced");
 			case "comments": return ok(encode({ ticket: argv[1], comments: [] }));
 			case "claim": return ok(`Claimed ${argv[1]}`);
@@ -206,7 +228,7 @@ export function world(options: WorldOptions = {}) {
 	const extension = createTeamWork({ runner, env, now, sleep: async (ms) => { slept.push(ms); passed += ms; } });
 	const pi = loadPi(env, extension, options.sb === "none" ? [] : [{ name: "board_read", path: join(sbRoot, "src", "index.ts") }]);
 	return {
-		repo, pi, calls, state, tickets, hooks, slept, agentDir, sent,
+		repo, pi, calls, gits, state, tickets, hooks, slept, agentDir, sent,
 		/** How long the action took on its own clock. */
 		took: () => passed,
 		call: (params: Record<string, unknown>, ui: { branch?: Record<string, unknown>[] } = {}) => pi.call(params, { cwd: repo.work, ...ui }),

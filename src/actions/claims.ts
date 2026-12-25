@@ -33,6 +33,8 @@ export interface LookContext {
 }
 
 type Group = "progress" | "review" | "closed";
+/** How many tickets ttt lists at most, for one status. */
+const LISTED = 500;
 interface Found {
 	id: string;
 	title: string;
@@ -45,10 +47,17 @@ export function statusNames(config: Record<string, unknown>) {
 	return { todo: text(Array.isArray(map.todo) ? map.todo[0] : map.todo), progress: text(map.in_progress), review: text(map.testing), done: text(map.done) };
 }
 
-async function ticketsIn(ttt: Ttt, status: string | undefined, anyCycle: boolean): Promise<Found[]> {
+/** ` in mp (not read: web)`: ttt lists the tickets of the workspace's first team alone. */
+function scopeOf(config: Record<string, unknown>): string {
+	const team = text(config.team), others = Array.isArray(config.teams) ? config.teams.flatMap((t) => (text(t) && t !== team ? [oneLine(t, 40)] : [])) : [];
+	return team ? ` in ${oneLine(team, 40)}${others.length > 0 ? ` (not read: ${others.join(", ")})` : ""}` : "";
+}
+
+async function ticketsIn(ttt: Ttt, status: string | undefined, anyCycle: boolean, cut: (status: string) => void): Promise<Found[]> {
 	if (!status) return [];
 	const { tickets } = await dataOf(ttt, ["show", "--remote", "--user", "me", "--status", status, ...(anyCycle ? ["--any-cycle"] : [])], "show");
 	if (!Array.isArray(tickets)) throw new TeamWorkRefusal("ttt show returned no list of tickets.");
+	if (tickets.length >= LISTED) cut(status);
 	// --status matches a part of a name; "Done" must not take in "Not Done".
 	return tickets.map(record).flatMap((t) => (text(t.id) && t.status === status ? [{ id: String(t.id), title: oneLine(t.title, 80), ...(text(t.parentIssueId) ? { parent: String(t.parentIssueId) } : {}) }] : []));
 }
@@ -91,7 +100,8 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 	const notes: string[] = [], synced = await look.sync();
 	if (synced && synced !== "synced") notes.push(synced);
 	const names = statusNames(config);
-	const [progress, review, closed] = await Promise.all([ticketsIn(ttt, names.progress, true), ticketsIn(ttt, names.review === names.progress ? undefined : names.review, true), ticketsIn(ttt, names.done, false)]);
+	const cut = (status: string) => void notes.push(`ttt lists ${LISTED} tickets at most, and it listed as many that are ${status}: there may be more`);
+	const [progress, review, closed] = await Promise.all([ticketsIn(ttt, names.progress, true, cut), ticketsIn(ttt, names.review === names.progress ? undefined : names.review, true, cut), ticketsIn(ttt, names.done, false, cut)]);
 	const open = [...progress, ...review], ids = open.map((t) => t.id);
 
 	const here = new Map<string, Owners | undefined>();
@@ -168,7 +178,7 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 		const read = await each(f.tips.slice(0, 5), 2, (tip) => openRequests(ttt, tip.remote, tip.branch, branches.home));
 		const requests = read.flatMap((r) => r ?? []).sort((a: OpenRequest, b: OpenRequest) => b.touched - a.touched), newest = requests[0];
 		if (newest && now - newest.touched < REVIEW_MS) return;
-		const says = f.tips.length === 0 ? undefined : newest ? `request ${newest.number} open, last touched ${age(now - newest.touched)} ago` : read.some((r) => r === undefined) ? "merge request not read" : "no open request";
+		const says = f.tips.length === 0 ? undefined : newest ? `request ${newest.number} open, last touched ${age(now - newest.touched)} ago` : read.some((r) => r === undefined) ? "merge request not read" : `no open request at ${[...new Set(f.tips.slice(0, 5).flatMap((tip) => (tip.remote ? [`${tip.remote.host}/${tip.remote.path}`] : [])))].map((r) => oneLine(r, 80)).join(", ")}`;
 		add(t, "review", [ownerSays(f, none.review), work.says, says], f);
 	});
 	const parents = new Set([...open, ...closed].flatMap((t) => t.parent ?? []));
@@ -184,7 +194,7 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 	for (const [who, of] of [...unsaid].sort(([a], [b]) => a.localeCompare(b))) notes.push(`no owner here, ${who}: ${named(of.sort(byId.compare), ROWS)}`);
 	if (notAsked.size > 0) notes.push(`${notAsked.size} ticket${notAsked.size === 1 ? " was" : "s were"} not put to the other devices, which answer a few a minute; the oldest claims went first: ${named([...notAsked].sort(byId.compare), ROWS)}`);
 	notes.push(...problemsOf(branches));
-	return report(listed, elsewhere, notes, { progress: progress.length, review: review.length, closed: closed.length }, names, holdings, [...notAsked]);
+	return report(listed, elsewhere, notes, { progress: progress.length, review: review.length, closed: closed.length }, names, scopeOf(config), holdings, [...notAsked]);
 }
 
 const byId = new Intl.Collator("en", { numeric: true });
@@ -192,7 +202,7 @@ const byId = new Intl.Collator("en", { numeric: true });
 const named = (ids: string[], max = 12) => `${ids.slice(0, max).join(", ")}${ids.length > max ? ` and ${ids.length - max} more` : ""}`;
 const problemsOf = (b: BranchLook) => (b.problems.length > 6 ? [...b.problems.slice(0, 6), `${b.problems.length - 6} more repositories did not answer`] : b.problems);
 
-function report(listed: { ticket: string; group: Group; line: string }[], elsewhere: { ticket: string; device: string }[], notes: string[], counts: Record<Group, number>, names: ReturnType<typeof statusNames>, holdings: ReadonlySet<Holding>, notAsked: string[]): ActionResult {
+function report(listed: { ticket: string; group: Group; line: string }[], elsewhere: { ticket: string; device: string }[], notes: string[], counts: Record<Group, number>, names: ReturnType<typeof statusNames>, scope: string, holdings: ReadonlySet<Holding>, notAsked: string[]): ActionResult {
 	const heads: Record<Group, [string, string]> = {
 		progress: [names.progress ?? "In Progress", "no owner, or no work for 3 days"],
 		review: [names.review ?? "In Review", "no car, no owner, and nothing new for 7 days"],
@@ -203,8 +213,8 @@ function report(listed: { ticket: string; group: Group; line: string }[], elsewh
 	const covered = order.map((g) => `${counts[g]} ${heads[g][0]}`).join(", ");
 	const list = sorted.length > 0 ? createHash("sha256").update(sorted.map((x) => `${x.group} ${x.ticket}`).join("\n")).digest("hex").slice(0, 8) : undefined;
 	const lines = list
-		? [`${sorted.length} of your tickets stand still. This only lists them; no ticket was changed. List ${list}: the same code is the same list.`]
-		: [`No ticket stands still, of ${covered}.`];
+		? [`${sorted.length} of your tickets${scope} ${sorted.length === 1 ? "stands" : "stand"} still. This only lists them; no ticket was changed. List ${list}: the same code is the same list.`]
+		: [`No ticket of yours${scope} stands still, of ${covered}.`];
 	for (const group of order) {
 		const own = sorted.filter((x) => x.group === group);
 		if (own.length > 0) lines.push("", `${heads[group][0]}, ${own.length} of ${counts[group]} (${heads[group][1]}):`, ...own.slice(0, ROWS).map((x) => x.line), ...(own.length > ROWS ? [`- and ${own.length - ROWS} more: ${own.slice(ROWS).map((x) => x.ticket).join(", ")}`] : []));

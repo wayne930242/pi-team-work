@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ago, type FakeTicket, git, givenBack, main, project, userClaim, world, type WorldOptions } from "./claims-world.ts";
+import { ago, clones, type FakeTicket, fork, git, givenBack, main, project, userClaim, world, type WorldOptions } from "./claims-world.ts";
 
 const progress = (id: string, over: Partial<FakeTicket> = {}): FakeTicket => ({ id, status: "In Progress", title: `Page ${id}`, ...over });
 const review = (id: string, over: Partial<FakeTicket> = {}): FakeTicket => ({ id, status: "In Review", title: `Page ${id}`, ...over });
@@ -244,6 +244,20 @@ test("a branch in a submodule counts; one that is not checked out here is read b
 	assert.match(text, /MP-2: feat\/MP-2 \(apps\/far\) has no checkout here/);
 });
 
+test("C3-F004: the age of a ticket's work counts every remote and every clone of a submodule; a remote is asked once", async () => {
+	const repo = project();
+	repo.branch("feat/MP-1", 9);
+	fork(repo, "feat/MP-1", 1, false);
+	clones(repo, "feat/MP-2", 1);
+	const old = { owners: [main({ since: ago(20) })] };
+	const { ids, text, gits } = await look({ git: repo, tickets: [progress("MP-1"), progress("MP-2", { notes: [40] })], sb: { owners: { "MP-1": old, "MP-2": old } } });
+	assert.deepEqual(ids, []);
+	assert.doesNotMatch(text, /Not known/);
+	assert.equal(gits.filter((a) => a.includes("ls-remote")).length, 3, "origin, the fork and the submodule's origin");
+	git(repo.work, ["remote", "set-url", "fork", join(repo.root, "gone.git")]);
+	assert.match((await look({ git: repo, tickets: [progress("MP-1")] })).text, /- fork did not answer: branches as last fetched/);
+});
+
 test("an origin that does not answer: branches as last fetched, and the text says so", async () => {
 	const repo = project();
 	repo.branch("feat/MP-1", 9);
@@ -271,7 +285,7 @@ test("the same tickets give the same list code whatever their age; an empty list
 	assert.notEqual(await code(9), await code(9, "MP-2"));
 	const { text, ids } = await look({ tickets: [progress("MP-1", { notes: [1] })], sb: { owners: { "MP-1": { owners: [main()] } } } });
 	assert.deepEqual(ids, []);
-	assert.match(text, /^No ticket stands still/);
+	assert.match(text, /^No ticket of yours in mp stands still/);
 	assert.doesNotMatch(text, /release|List /);
 });
 
@@ -300,6 +314,27 @@ test("only the host of the project's own origin is asked for requests: a submodu
 	const w = await look({ git: repo, tickets: [review("MP-1")], requests: { "feat/MP-1": [{ iid: 7, updated_at: ago(1) }] } });
 	assert.ok(!w.calls.some(([a]) => a === "gh" || a === "glab"));
 	assert.match(w.row("MP-1"), /merge request not read/);
+});
+
+test("C3-F008: the host is always given, so no GH_HOST sends the question elsewhere, and the repository asked is named", async () => {
+	const repo = project(), hosted = "https://github.com/me/web.git";
+	repo.branch("feat/MP-1", 16);
+	git(repo.work, ["config", `url.${repo.origin}.insteadOf`, hosted]);
+	git(repo.work, ["remote", "set-url", "origin", hosted]);
+	const w = await look({ git: repo, tickets: [review("MP-1")], requests: { "feat/MP-1": [] } });
+	assert.match(w.row("MP-1"), /no open request at github\.com\/me\/web$/);
+	assert.ok(w.calls.some((c) => c[0] === "gh" && c[c.indexOf("--repo") + 1] === "github.com/me/web"));
+});
+
+test("C3-F009: the text says which team's tickets were read, and when the list was cut", async () => {
+	const listed = await look({ tickets: [progress("MP-1")] });
+	assert.match(listed.text, /^1 of your tickets in mp stands still\./);
+	assert.match((await look({ tickets: [progress("MP-1"), progress("MP-2")] })).text, /^2 of your tickets in mp stand still\./);
+	assert.match((await look({})).text, /^No ticket of yours in mp stands still, of 0 In Progress/);
+	const two = await look({ config: { teams: ["mp", "web", "ops"] } });
+	assert.match(two.text, /^No ticket of yours in mp \(not read: web, ops\) stands still/);
+	const cut = await look({ tickets: Array.from({ length: 500 }, (_, i) => ({ id: `MP-${i + 1}`, status: "Done" })) });
+	assert.match(cut.text, /- ttt lists 500 tickets at most, and it listed as many that are Done: there may be more/);
 });
 
 test("on GitLab the request's own field names are read", async () => {

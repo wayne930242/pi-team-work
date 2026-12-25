@@ -1,8 +1,8 @@
 /**
  * The branches that name a ticket and how old their newest commit is, in this
- * checkout and its submodules. Origin is asked for its branches; only those
- * that name a ticket are fetched, into origin's remote-tracking refs, as
- * pickup does. No branch, index, or file here changes.
+ * checkout and in every clone of its submodules. Each remote is asked once for
+ * its branches; only those that name a ticket are fetched, into its
+ * remote-tracking refs, as pickup does. No branch, index, or file here changes.
  */
 
 import { existsSync } from "node:fs";
@@ -16,7 +16,7 @@ const QUIET = { GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
 
 export interface Tip {
 	branch: string;
-	/** The newest commit's time, here or at origin. */
+	/** The newest commit's time, here or at a remote. */
 	at: number;
 	/** The submodule it is in; none for the project's own repository. */
 	path?: string;
@@ -29,7 +29,7 @@ export interface BranchLook {
 	far(ticket: string): { branch: string; path: string }[];
 	/** The code host of the project's own origin. */
 	home: Remote | undefined;
-	/** Which origins did not answer. */
+	/** Which remotes did not answer. */
 	problems: string[];
 }
 
@@ -38,7 +38,13 @@ const git = (ttt: Ttt, dir: string, args: string[], timeout = 30_000) => ttt.exe
 	return { code: -1, stdout: "", stderr: String(error) };
 });
 
-/** Branch to commit at `where` (`origin` or a URL); undefined when it does not answer. */
+/** The remotes of a clone, by name, with their URL as it is configured. */
+async function remotesOf(ttt: Ttt, dir: string): Promise<Map<string, string>> {
+	const run = await git(ttt, dir, ["config", "-z", "--get-regexp", "^remote\\..*\\.url$"]);
+	return new Map(run.stdout.split("\0").flatMap((entry): [string, string][] => ((m) => (m ? [[m[1]!, m[2]!]] : []))(/^remote\.([\s\S]+)\.url\n([\s\S]+)$/.exec(entry))));
+}
+
+/** Branch to commit at `where` (a remote's name or a URL); undefined when it does not answer. */
 async function headsAt(ttt: Ttt, dir: string, where: string, patterns: string[] = []): Promise<Map<string, string> | undefined> {
 	const run = await git(ttt, dir, ["ls-remote", "--heads", "--", where, ...patterns], REMOTE_MS);
 	if (run.code !== 0) return undefined;
@@ -47,34 +53,52 @@ async function headsAt(ttt: Ttt, dir: string, where: string, patterns: string[] 
 
 interface Refs {
 	tips: { branch: string; at: number }[];
-	/** Origin answered, and what it has of the wanted branches is here. */
-	fresh: boolean;
+	/** The remotes that did not answer, or whose wanted branches could not be fetched. */
+	silent: string[];
 }
 
-/** The wanted branches of one repository, local and at origin; undefined when git does not read it. */
-async function refsOf(ttt: Ttt, dir: string, wanted: (branch: string) => boolean, pattern?: string): Promise<Refs | undefined> {
+/** The wanted branches of one clone, its own and those of its remotes; undefined when git does not read it. `asked`: the remotes that another clone asked already, by URL. */
+async function refsOf(ttt: Ttt, dir: string, wanted: (branch: string) => boolean, { pattern, asked = new Set() }: { pattern?: string; asked?: Set<string> } = {}): Promise<Refs | undefined> {
+	const remotes = await remotesOf(ttt, dir), names = remotes.size > 0 ? [...remotes.keys()].sort((a, b) => b.length - a.length) : ["origin"];
+	const branchOf = (ref: string) => {
+		if (ref.startsWith("refs/heads/")) return ref.slice("refs/heads/".length);
+		const rest = ref.slice("refs/remotes/".length), name = names.find((n) => rest.startsWith(`${n}/`)) ?? rest.split("/", 1)[0]!;
+		return rest.slice(name.length + 1);
+	};
 	const list = async () => {
-		const run = await git(ttt, dir, ["for-each-ref", "--format=%(refname)%09%(objectname)%09%(committerdate:unix)", "refs/heads", "refs/remotes/origin"]);
+		const run = await git(ttt, dir, ["for-each-ref", "--format=%(refname)%09%(objectname)%09%(committerdate:unix)", "refs/heads", "refs/remotes"]);
 		if (run.code !== 0) return undefined;
 		return run.stdout.split("\n").flatMap((line) => {
-			const [ref = "", oid = "", at = ""] = line.split("\t"), branch = ref.replace(/^refs\/(heads|remotes\/origin)\//, "");
+			const [ref = "", oid = "", at = ""] = line.split("\t"), branch = branchOf(ref);
 			return ref && branch !== "HEAD" && wanted(branch) ? [{ ref, branch, oid, at: Number(at) * 1000 }] : [];
 		});
 	};
-	const heads = await headsAt(ttt, dir, "origin", pattern ? [pattern] : []);
 	let here = await list();
 	if (!here) return undefined;
-	let fresh = heads !== undefined;
-	const missing = [...(heads ?? [])].filter(([branch, oid]) => wanted(branch) && !here!.some((r) => r.ref === `refs/remotes/origin/${branch}` && r.oid === oid)).map(([branch]) => branch);
-	for (let i = 0; i < missing.length; i += 50) {
-		const specs = missing.slice(i, i + 50).map((b) => `+refs/heads/${b}:refs/remotes/origin/${b}`);
-		const run = await git(ttt, dir, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--no-recurse-submodules", "origin", ...specs], REMOTE_MS);
-		if (run.code !== 0) fresh = false;
+	const silent = new Set<string>();
+	let fetched = false;
+	// One after the other: two fetches into one clone would wait for each other's locks.
+	for (const name of names) {
+		const url = remotes.get(name) ?? name;
+		if (asked.has(url)) continue;
+		asked.add(url);
+		const heads = await headsAt(ttt, dir, name, pattern ? [pattern] : []);
+		if (!heads) {
+			silent.add(name);
+			continue;
+		}
+		const missing = [...heads].filter(([branch, oid]) => wanted(branch) && !here!.some((r) => r.ref === `refs/remotes/${name}/${branch}` && r.oid === oid)).map(([branch]) => branch);
+		for (let i = 0; i < missing.length; i += 50) {
+			const specs = missing.slice(i, i + 50).map((b) => `+refs/heads/${b}:refs/remotes/${name}/${b}`);
+			const run = await git(ttt, dir, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--no-recurse-submodules", name, ...specs], REMOTE_MS);
+			if (run.code !== 0) silent.add(name);
+			fetched = true;
+		}
 	}
-	if (missing.length > 0) here = (await list()) ?? here;
+	if (fetched) here = (await list()) ?? here;
 	const newest = new Map<string, number>();
 	for (const r of here) newest.set(r.branch, Math.max(r.at, newest.get(r.branch) ?? 0));
-	return { tips: [...newest].map(([branch, at]) => ({ branch, at })), fresh };
+	return { tips: [...newest].map(([branch, at]) => ({ branch, at })), silent: [...silent].sort() };
 }
 
 /** A submodule's `./x` or `../x` URL against the project's own origin, as git reads it. */
@@ -99,42 +123,51 @@ async function submodules(ttt: Ttt, top: string): Promise<{ path: string; url: s
 	return [...found.values()].flatMap(({ path, url }) => (path && url && !relative(top, join(top, path)).startsWith("..") ? [{ path, url }] : []));
 }
 
+/** The other worktrees of the same repository: each has clones of its own of the submodules. */
+async function worktrees(ttt: Ttt, top: string): Promise<string[]> {
+	const run = await git(ttt, top, ["worktree", "list", "--porcelain", "-z"]);
+	return run.stdout.split("\0").flatMap((line) => (line.startsWith("worktree ") ? [line.slice("worktree ".length)] : []));
+}
+
 export async function lookBranches(ttt: Ttt, project: Project, tickets: readonly string[]): Promise<BranchLook> {
 	let home: Remote | undefined;
 	const tips: Tip[] = [], far: { branch: string; path: string }[] = [], problems: string[] = [];
 	const wanted = (branch: string) => tickets.some((t) => branchNames(branch, t));
-	const originOf = async (dir: string) => (await git(ttt, dir, ["config", "--get", "remote.origin.url"])).stdout.trim();
-	const read = async (dir: string, path?: string) => {
-		const [refs, url] = [await refsOf(ttt, dir, wanted), await originOf(dir)], remote = parseRemote(url), where = path ? `${path}: ` : "";
+	const originOf = async (dir: string) => (await remotesOf(ttt, dir)).get("origin") ?? "";
+	const read = async (dir: string, path?: string, asked?: Set<string>) => {
+		const refs = await refsOf(ttt, dir, wanted, { ...(asked ? { asked } : {}) }), remote = parseRemote(await originOf(dir)), where = path ? `${path}: ` : "";
 		if (!refs) return void problems.push(`${where}git could not read the branches`);
-		if (!refs.fresh) problems.push(`${where}origin did not answer: branches as last fetched`);
+		for (const name of refs.silent) problems.push(`${where}${name} did not answer: branches as last fetched`);
 		tips.push(...refs.tips.map((t) => ({ ...t, ...(path ? { path } : {}), ...(remote ? { remote } : {}) })));
 	};
 	if (tickets.length > 0 && project.git && !project.mismatch) {
 		await read(project.checkout);
 		const top = project.checkout, origin = await originOf(top);
 		home = parseRemote(origin);
-		await each(await submodules(ttt, top), 4, async ({ path, url }) => {
-			// A worktree often has no submodules of its own; the main checkout's have the same branches.
-			const dir = [join(top, path), join(project.key, path)].find((d) => existsSync(join(d, ".git")));
-			if (dir) return read(dir, path);
+		const modules = await submodules(ttt, top), tops = modules.length > 0 ? [...new Set([top, project.key, ...await worktrees(ttt, top)])] : [];
+		await each(modules, 4, async ({ path, url }) => {
+			// Each worktree has its own clone of a submodule, or none; what nobody pushed is only in the one it was made in.
+			const dirs = tops.map((t) => join(t, path)).filter((d) => existsSync(join(d, ".git"))), asked = new Set<string>();
+			for (const dir of dirs) await read(dir, path, asked);
+			if (dirs.length > 0) return;
 			const heads = await headsAt(ttt, top, absoluteUrl(url, origin));
 			if (!heads) return void problems.push(`${path}: origin did not answer, and it has no checkout here`);
 			far.push(...[...heads.keys()].filter(wanted).map((branch) => ({ branch, path })));
 		});
 	} else if (tickets.length > 0) problems.push("this folder is no git checkout: no branches read");
 	return {
-		tips: (ticket) => tips.filter((t) => branchNames(t.branch, ticket)).sort((a, b) => b.at - a.at),
+		// A branch that several clones have counts once, by its newest commit.
+		tips: (ticket) => tips.filter((t) => branchNames(t.branch, ticket)).sort((a, b) => b.at - a.at).filter((t, i, all) => all.findIndex((o) => o.branch === t.branch && o.path === t.path) === i),
 		far: (ticket) => far.filter((t) => branchNames(t.branch, ticket)),
 		home,
-		problems: problems.sort(),
+		problems: [...new Set(problems)].sort(),
 	};
 }
 
 /** The newest commit of one named branch in the checkout a todo was bound to; a reason when it cannot be told. */
 export async function boundTip(ttt: Ttt, bound: { repo: string; ref: string }): Promise<{ branch: string; at: number } | { unread: string }> {
 	const branch = bound.ref.replace(/^refs\/heads\//, "");
-	const refs = existsSync(bound.repo) ? await refsOf(ttt, bound.repo, (b) => b === branch, `refs/heads/${branch}`) : undefined;
-	if (!refs?.fresh) return { unread: `${branch}, the branch of its work, cannot be read` };
-	return refs.tips[0] ?? { unread: `${branch}, the branch of its work, is gone here and at origin: see whether it was merged` };
+	const refs = existsSync(bound.repo) ? await refsOf(ttt, bound.repo, (b) => b === branch, { pattern: `refs/heads/${branch}` }) : undefined;
+	if (!refs || refs.silent.length > 0) return { unread: `${branch}, the branch of its work, cannot be read` };
+	return refs.tips[0] ?? { unread: `${branch}, the branch of its work, is gone here and at its remotes: see whether it was merged` };
 }
