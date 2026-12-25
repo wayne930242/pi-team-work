@@ -44,7 +44,7 @@ Name people in ticket comments by their tracker display name (login on GitHub an
 
 ## Tickets that stand still
 
-`team_work action=claims` needs ttt 3.22.0 or later and a current user in the workspace. It lists these tickets of yours:
+`team_work action=claims` needs ttt 3.22.0 or later and a current user in the workspace. It lists these tickets of yours, in the workspace's first team (ttt lists 500 per status at most):
 
 | At the source | Listed when |
 | --- | --- |
@@ -53,19 +53,27 @@ Name people in ticket comments by their tracker display name (login on GitHub an
 | Done, in the current cycle | its own checklist has open boxes |
 
 - Owners, cars and the pool come from [pi-straw-boss](https://www.npmjs.com/package/pi-straw-boss). Without it, only age decides, and the list says so.
-- Branches are matched by the ticket's ID in their name, in this checkout and its submodules. Merge requests are read with `gh` or `glab`, only on the host of the project's own origin.
+- Branches are matched by the ticket's ID in their name, at every remote of this checkout and in every clone of its submodules. Merge requests are read with `gh` or `glab` in the repository of origin, only on the host of the project's own origin; “no open request at …” names that repository.
 - A ticket held on another device is named apart from yours. Whatever could not be read is listed under “Not known”.
+- A device that did not say is named, and never counts as “nobody has it”: such a ticket is listed only when it is old enough.
+- Other devices answer a few tickets a minute, so a long list takes up to about five minutes. The oldest claims are asked first; the text says which tickets were not asked.
 
 `team_work action=release ticket=MP-1` changes the status and nothing else; the ticket stays assigned to you.
 It needs pi-straw-boss, and leaves the ticket alone when any of these holds or cannot be read:
 
 - its work is not in the pool, or came back less than a day ago
-- a main, a car, a pool item, a work order or another device has it
+- a main, a car, a pool item, a work order or another device has it, or a main that closed within the last day did
+- another device did not answer, or is never asked because the project is not shared with it
 - a branch of it has a commit from the last 3 days
-- it carries a handoff, is not In Progress, or is assigned to anyone else
+- it carries a handoff newer than its work's last claim or return, is not In Progress, or is assigned to anyone else
+
+Two limits come from ttt:
+
+- It has no write that holds only while the ticket is unchanged. `release` therefore reads again after the write, and names whoever took the ticket meanwhile and what to do. A ticket closed in that same moment goes back to Todo.
+- `ttt status` does not tell the work store that the claim ended. Until it does, this computer's pool refuses the ticket's ID; claim the item that was given back instead. The reply names it.
 
 When pi-straw-boss gave the work back, `start` and `pickup` say when and why, also in the todo seed.
-`start` also names tickets this session claimed before that have no worker and no car.
+`start` also names tickets this session claimed before that have no worker and no car, and the call that gives them back. This needs a pi-straw-boss whose `owner` command knows `--here`.
 
 ## Shared pool (optional)
 
