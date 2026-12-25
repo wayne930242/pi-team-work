@@ -94,15 +94,16 @@ function poolReasons(items: PoolItem[] | undefined, ticket: string, now: number)
 	return { why: [], back, moved: since };
 }
 
-async function branchReasons(ttt: Ttt, project: Project, ticket: string, items: PoolItem[], now: number): Promise<string[]> {
+async function branchReasons(ttt: Ttt, project: Project, ticket: string, items: PoolItem[], now: number): Promise<{ why: string[]; left: string[] }> {
 	const look = await lookBranches(ttt, project, [ticket]), recent = (branch: string, at: number) => (now - at < RECENT_MS ? [`${oneLine(branch, 80)} has a commit of ${age(now - at)} ago`] : []);
-	const bound = await Promise.all(items.flatMap((i) => (i.bound && i.state === "open" && isOf(i, ticket) ? [boundTip(ttt, i.bound)] : [])));
-	return [...new Set([
+	const bound = await Promise.all(items.flatMap((i) => (i.bound && i.state === "open" && isOf(i, ticket) ? [boundTip(ttt, i.bound, ticket)] : [])));
+	const why = [...new Set([
 		...look.tips(ticket).flatMap((t) => recent(t.branch, t.at)),
 		...bound.flatMap((b) => ("unread" in b ? [oneLine(b.unread, 200)] : recent(b.branch, b.at))),
 		...look.far(ticket).map((b) => `${oneLine(b.branch, 80)} (${oneLine(b.path, 60)}) has no checkout here, so its age is not known`),
 		...look.problems.map((p) => oneLine(p, 160)),
 	])];
+	return { why, left: [...look.left, ...bound.flatMap((b) => ("left" in b ? b.left : []))].map((l) => oneLine(l, 160)) };
 }
 
 async function orderReasons(ttt: Ttt, ticket: string): Promise<string[]> {
@@ -131,7 +132,7 @@ export async function release(ttt: Ttt, given: string, caps: Capabilities, look:
 	const items = await sb.items(), holders = await holdersOf(sb, id, items, clock), pool = poolReasons(items, id, clock.now());
 	const quick = [...handoffReasons(doc, pool.moved), ...against(holders), ...pool.why];
 	if (quick.length > 0) return stays(id, quick);
-	const slow = [...await branchReasons(ttt, look.project, id, items ?? [], clock.now()), ...await orderReasons(ttt, id)];
+	const branches = await branchReasons(ttt, look.project, id, items ?? [], clock.now()), slow = [...branches.why, ...await orderReasons(ttt, id)];
 	if (slow.length > 0) return stays(id, slow);
 
 	// Fetching took a while; whoever took it since keeps it.
@@ -182,6 +183,7 @@ export async function release(ttt: Ttt, given: string, caps: Capabilities, look:
 		text: [
 			`Released ${id}: ${progress} → ${todo}${unconfirmed ? ", as ttt reported it" : ""}. Only its status changed; it is still assigned to the current user, and its work is still in the pool: claim it there as ${back.item}, not by the ticket, which this computer keeps as claimed.`,
 			describeBack(back, clock.now()),
+			...(branches.left.length > 0 ? [`Left out: ${branches.left.join("; ")}; no branch of ${id} from there is here.`] : []),
 			...(doubts.length > 0 ? [`${doubts.join(" ")} Whoever began on it meanwhile puts it back with action=start.`] : []),
 		].join("\n"),
 		details,

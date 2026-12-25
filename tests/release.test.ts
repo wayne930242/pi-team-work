@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ago, clones, DAY, type FakeTicket, fork, givenBack, main, NOW, project, userClaim, userRecord, world, type WorldOptions } from "./claims-world.ts";
+import { ago, clones, DAY, type FakeTicket, fork, git, givenBack, main, NOW, project, userClaim, userRecord, world, type WorldOptions } from "./claims-world.ts";
 import { handoffBlock } from "./helpers.ts";
 
 const MP1: FakeTicket = { id: "MP-1", status: "In Progress" };
@@ -208,6 +208,59 @@ test("C3-F004: a recent commit at any remote of this clone, or in another clone 
 	assert.match(text, /fix\/MP-1-y has a commit of 1 h ago/);
 });
 
+test("R2-F007: a dead remote nobody ever fetched a branch of the ticket from is named and left out; origin, and one that had such a branch, still keep the ticket", async () => {
+	const dead = (repo: ReturnType<typeof project>, name = "fork") => git(repo.work, ["remote", "set-url", name, `${repo.root}/gone.git`]);
+	const run = (repo: ReturnType<typeof project>, options = free) => world({ ...options, git: repo }).call({ action: "release", ticket: "MP-1" });
+	const other = project();
+	fork(other, "feat/MP-12", 0.05, true);
+	dead(other);
+	const { text, details } = await run(other);
+	assert.equal(details.released, true, text);
+	assert.match(text, /^Left out: fork did not answer; no branch of MP-1 from there is here\.$/m);
+	const had = project();
+	fork(had, "fix/MP-1-x", 9, true);
+	dead(had);
+	const kept = await run(had);
+	assert.equal(kept.details.released, false);
+	assert.match(kept.text, /^- fork did not answer: branches as last fetched$/m);
+	// The same address under a second name: the one that had the branch, or is origin, decides.
+	const twice = project();
+	git(twice.work, ["remote", "add", "upstream", twice.origin]);
+	for (const name of ["origin", "upstream"]) dead(twice, name);
+	assert.match((await run(twice)).text, /^- origin did not answer/m);
+	const renamed = project();
+	git(renamed.work, ["remote", "rename", "origin", "team"]);
+	dead(renamed, "team");
+	assert.match((await run(renamed)).text, /^- team did not answer/m, "without an origin no remote is an extra one");
+	// Two clones of a submodule with one dead fork: what only the second one fetched counts.
+	const sub = project(), { app, linked } = clones(sub, "feat/other", 9), gone = `${sub.root}/gone.git`;
+	app.branch("fix/MP-1-y", 9);
+	for (const dir of [`${sub.work}/apps/app`, `${linked}/apps/app`]) git(dir, ["remote", "add", "fork", app.origin]);
+	git(`${linked}/apps/app`, ["fetch", "-q", "fork"]);
+	for (const dir of [`${sub.work}/apps/app`, `${linked}/apps/app`]) git(dir, ["remote", "set-url", "fork", gone]);
+	assert.match((await run(sub)).text, /^- apps\/app: fork did not answer/m);
+});
+
+test("R2-F007: so it is for the branch a todo was bound to", async () => {
+	const bound = async (branch: string, fetched: boolean) => {
+		const repo = project();
+		repo.branch("feat/unnamed", 9);
+		if (branch) fork(repo, branch, 9, fetched);
+		git(repo.work, ["remote", "set-url", "fork", `${repo.root}/gone.git`]);
+		const task = { subject: "MP-1: work", metadata: { ticket: "MP-1", boundBranch: { repo: repo.work, ref: "feat/unnamed" } } };
+		// The project itself is another clone, so only the bound one has the dead fork.
+		return world({ ...items({ ...givenBack("MP-1", 1.5), task }), git: project() }).call({ action: "release", ticket: "MP-1" });
+	};
+	const free = await bound("feat/other", true);
+	assert.equal(free.details.released, true, free.text);
+	assert.match(free.text, /^Left out: feat\/unnamed: fork did not answer; no branch of MP-1 from there is here\.$/m);
+	for (const branch of ["feat/unnamed", "fix/MP-1-x"]) {
+		const kept = await bound(branch, true);
+		assert.equal(kept.details.released, false);
+		assert.match(kept.text, /^- feat\/unnamed, the branch of its work, cannot be read: fork did not answer$/m);
+	}
+});
+
 test("not released: a branch that names it, or the one its todo was bound to, has a commit of the last three days", async () => {
 	for (const [ref, keep] of [["fix/mp-1-x", "remote"], ["fix/mp-1-x", "local"], ["feat/unnamed", "remote"], ["feat/unnamed", "local"]] as const) {
 		const repo = project();
@@ -230,10 +283,10 @@ test("an old branch is no obstacle; one that cannot be read is", async () => {
 	const { text, details } = await other.call({ action: "release", ticket: "MP-1" });
 	assert.equal(details.released, false);
 	assert.match(text, /feat\/lost.*cannot be read/);
-	const { text: away } = await (async () => {
+	const { text: away } = await (() => {
 		const gone = project();
 		const x = world({ ...free, git: gone });
-		(await import("./claims-world.ts")).git(gone.work, ["remote", "set-url", "origin", `${gone.root}/gone.git`]);
+		git(gone.work, ["remote", "set-url", "origin", `${gone.root}/gone.git`]);
 		return x.call({ action: "release", ticket: "MP-1" });
 	})();
 	assert.match(away, /^Not released.*[\s\S]*origin did not answer/);

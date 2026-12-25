@@ -306,7 +306,9 @@ test("C3-F004: the age of a ticket's work counts every remote and every clone of
 	assert.doesNotMatch(text, /Not known/);
 	assert.equal(gits.filter((a) => a.includes("ls-remote")).length, 3, "origin, the fork and the submodule's origin");
 	git(repo.work, ["remote", "set-url", "fork", join(repo.root, "gone.git")]);
-	assert.match((await look({ git: repo, tickets: [progress("MP-1")] })).text, /- fork did not answer: branches as last fetched/);
+	assert.match((await look({ git: repo, tickets: [progress("MP-1")] })).text, /- fork did not answer: branches as last fetched$/m);
+	git(repo.work, ["update-ref", "-d", "refs/remotes/fork/feat/MP-1"]);
+	assert.match((await look({ git: repo, tickets: [progress("MP-1")] })).text, /- fork did not answer: no branch of these tickets was fetched from it before$/m);
 });
 
 test("an origin that does not answer: branches as last fetched, and the text says so", async () => {

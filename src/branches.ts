@@ -29,8 +29,10 @@ export interface BranchLook {
 	far(ticket: string): { branch: string; path: string }[];
 	/** The code host of the project's own origin. */
 	home: Remote | undefined;
-	/** Which remotes did not answer. */
+	/** What could not be read and may hold a branch of the tickets: the origin, or a remote that had one. */
 	problems: string[];
+	/** The other remotes that did not answer: no branch of the tickets was fetched from them. */
+	left: string[];
 }
 
 const git = (ttt: Ttt, dir: string, args: string[], timeout = 30_000) => ttt.exec("git", ["-C", dir, ...args], { env: QUIET, timeout }).catch((error: unknown) => {
@@ -53,12 +55,14 @@ async function headsAt(ttt: Ttt, dir: string, where: string, patterns: string[] 
 
 interface Refs {
 	tips: { branch: string; at: number }[];
-	/** The remotes that did not answer, or whose wanted branches could not be fetched. */
+	/** The remotes that did not answer, or whose wanted branches could not be fetched, and may hold such a branch. */
 	silent: string[];
+	/** The others that did not answer: not the origin, and no wanted branch is here from them. */
+	left: string[];
 }
 
-/** The wanted branches of one clone, its own and those of its remotes; undefined when git does not read it. `asked`: the remotes that another clone asked already, by URL. */
-async function refsOf(ttt: Ttt, dir: string, wanted: (branch: string) => boolean, { pattern, asked = new Set() }: { pattern?: string; asked?: Set<string> } = {}): Promise<Refs | undefined> {
+/** The wanted branches of one clone, its own and those of its remotes; undefined when git does not read it. `asked`: the remotes that another clone asked already, by URL, and whether they answered. */
+async function refsOf(ttt: Ttt, dir: string, wanted: (branch: string) => boolean, { pattern, asked = new Map() }: { pattern?: string; asked?: Map<string, boolean> } = {}): Promise<Refs | undefined> {
 	const remotes = await remotesOf(ttt, dir), names = remotes.size > 0 ? [...remotes.keys()].sort((a, b) => b.length - a.length) : ["origin"];
 	const branchOf = (ref: string) => {
 		if (ref.startsWith("refs/heads/")) return ref.slice("refs/heads/".length);
@@ -75,16 +79,21 @@ async function refsOf(ttt: Ttt, dir: string, wanted: (branch: string) => boolean
 	};
 	let here = await list();
 	if (!here) return undefined;
-	const silent = new Set<string>();
+	const silent = new Set<string>(), left = new Set<string>();
+	// A clone without an origin has no extra remotes: any of them may be where its work goes.
+	const unheard = (name: string) => void (name === "origin" || !remotes.has("origin") || here!.some((r) => r.ref.startsWith(`refs/remotes/${name}/`)) ? silent : left).add(name);
 	let fetched = false;
 	// One after the other: two fetches into one clone would wait for each other's locks.
 	for (const name of names) {
 		const url = remotes.get(name) ?? name;
-		if (asked.has(url)) continue;
-		asked.add(url);
+		if (asked.has(url)) {
+			if (!asked.get(url)) unheard(name);
+			continue;
+		}
 		const heads = await headsAt(ttt, dir, name, pattern ? [pattern] : []);
+		asked.set(url, heads !== undefined);
 		if (!heads) {
-			silent.add(name);
+			unheard(name);
 			continue;
 		}
 		const missing = [...heads].filter(([branch, oid]) => wanted(branch) && !here!.some((r) => r.ref === `refs/remotes/${name}/${branch}` && r.oid === oid)).map(([branch]) => branch);
@@ -98,7 +107,7 @@ async function refsOf(ttt: Ttt, dir: string, wanted: (branch: string) => boolean
 	if (fetched) here = (await list()) ?? here;
 	const newest = new Map<string, number>();
 	for (const r of here) newest.set(r.branch, Math.max(r.at, newest.get(r.branch) ?? 0));
-	return { tips: [...newest].map(([branch, at]) => ({ branch, at })), silent: [...silent].sort() };
+	return { tips: [...newest].map(([branch, at]) => ({ branch, at })), silent: [...silent].sort(), left: [...left].sort() };
 }
 
 /** A submodule's `./x` or `../x` URL against the project's own origin, as git reads it. */
@@ -131,13 +140,14 @@ async function worktrees(ttt: Ttt, top: string): Promise<string[]> {
 
 export async function lookBranches(ttt: Ttt, project: Project, tickets: readonly string[]): Promise<BranchLook> {
 	let home: Remote | undefined;
-	const tips: Tip[] = [], far: { branch: string; path: string }[] = [], problems: string[] = [];
+	const tips: Tip[] = [], far: { branch: string; path: string }[] = [], problems: string[] = [], left: string[] = [];
 	const wanted = (branch: string) => tickets.some((t) => branchNames(branch, t));
 	const originOf = async (dir: string) => (await remotesOf(ttt, dir)).get("origin") ?? "";
-	const read = async (dir: string, path?: string, asked?: Set<string>) => {
+	const read = async (dir: string, path?: string, asked?: Map<string, boolean>) => {
 		const refs = await refsOf(ttt, dir, wanted, { ...(asked ? { asked } : {}) }), remote = parseRemote(await originOf(dir)), where = path ? `${path}: ` : "";
 		if (!refs) return void problems.push(`${where}git could not read the branches`);
 		for (const name of refs.silent) problems.push(`${where}${name} did not answer: branches as last fetched`);
+		left.push(...refs.left.map((name) => `${where}${name} did not answer`));
 		tips.push(...refs.tips.map((t) => ({ ...t, ...(path ? { path } : {}), ...(remote ? { remote } : {}) })));
 	};
 	if (tickets.length > 0 && project.git && !project.mismatch) {
@@ -147,7 +157,7 @@ export async function lookBranches(ttt: Ttt, project: Project, tickets: readonly
 		const modules = await submodules(ttt, top), tops = modules.length > 0 ? [...new Set([top, project.key, ...await worktrees(ttt, top)])] : [];
 		await each(modules, 4, async ({ path, url }) => {
 			// Each worktree has its own clone of a submodule, or none; what nobody pushed is only in the one it was made in.
-			const dirs = tops.map((t) => join(t, path)).filter((d) => existsSync(join(d, ".git"))), asked = new Set<string>();
+			const dirs = tops.map((t) => join(t, path)).filter((d) => existsSync(join(d, ".git"))), asked = new Map<string, boolean>();
 			for (const dir of dirs) await read(dir, path, asked);
 			if (dirs.length > 0) return;
 			const heads = await headsAt(ttt, top, absoluteUrl(url, origin));
@@ -161,13 +171,15 @@ export async function lookBranches(ttt: Ttt, project: Project, tickets: readonly
 		far: (ticket) => far.filter((t) => branchNames(t.branch, ticket)),
 		home,
 		problems: [...new Set(problems)].sort(),
+		left: [...new Set(left)].filter((l) => !problems.some((p) => p.startsWith(`${l}:`))).sort(),
 	};
 }
 
-/** The newest commit of one named branch in the checkout a todo was bound to; a reason when it cannot be told. */
-export async function boundTip(ttt: Ttt, bound: { repo: string; ref: string }): Promise<{ branch: string; at: number } | { unread: string }> {
+/** The newest commit of the branch a ticket's todo was bound to, in the checkout it was bound in; a reason when it cannot be told. */
+export async function boundTip(ttt: Ttt, bound: { repo: string; ref: string }, ticket: string): Promise<{ branch: string; at: number; left: string[] } | { unread: string }> {
 	const branch = bound.ref.replace(/^refs\/heads\//, "");
-	const refs = existsSync(bound.repo) ? await refsOf(ttt, bound.repo, (b) => b === branch, { pattern: `refs/heads/${branch}` }) : undefined;
-	if (!refs || refs.silent.length > 0) return { unread: `${branch}, the branch of its work, cannot be read` };
-	return refs.tips[0] ?? { unread: `${branch}, the branch of its work, is gone here and at its remotes: see whether it was merged` };
+	const refs = existsSync(bound.repo) ? await refsOf(ttt, bound.repo, (b) => b === branch || branchNames(b, ticket), { pattern: `refs/heads/${branch}` }) : undefined;
+	if (!refs || refs.silent.length > 0) return { unread: `${branch}, the branch of its work, cannot be read${refs ? `: ${refs.silent.join(", ")} did not answer` : ""}` };
+	const tip = refs.tips.find((t) => t.branch === branch), left = refs.left.map((name) => `${branch}: ${name} did not answer`);
+	return tip ? { ...tip, left } : { unread: `${branch}, the branch of its work, is gone here and at its remotes${left.length > 0 ? ` (${refs.left.join(", ")} did not answer)` : ""}: see whether it was merged` };
 }

@@ -217,7 +217,7 @@ export async function claims(ttt: Ttt, caps: Capabilities, look: LookContext): P
 const byId = new Intl.Collator("en", { numeric: true });
 
 const named = (ids: string[], max = 12) => `${ids.slice(0, max).join(", ")}${ids.length > max ? ` and ${ids.length - max} more` : ""}`;
-const problemsOf = (b: BranchLook) => (b.problems.length > 6 ? [...b.problems.slice(0, 6), `${b.problems.length - 6} more repositories did not answer`] : b.problems);
+const problemsOf = ({ problems, left }: BranchLook) => ((all) => (all.length > 6 ? [...all.slice(0, 6), `${all.length - 6} more repositories did not answer`] : all))([...problems, ...left.map((l) => `${l}: no branch of these tickets was fetched from it before`)]);
 
 function report(listed: { ticket: string; group: Group; line: string }[], elsewhere: { ticket: string; device: string }[], notes: string[], counts: Record<Group, number>, names: ReturnType<typeof statusNames>, scope: string, holdings: ReadonlySet<Holding>, notAsked: string[]): ActionResult {
 	const heads: Record<Group, [string, string]> = {
