@@ -169,6 +169,8 @@ export interface UiSetup {
 	branch?: Record<string, unknown>[];
 	/** Runs while the confirmation is open, between planning and running: to change files under setup's feet. */
 	duringConfirm?: () => void;
+	/** The call's abort signal, as pi gives it. */
+	signal?: AbortSignal;
 }
 
 /** Loads the extension against a minimal pi that records what it registers. */
@@ -240,7 +242,7 @@ export function loadPi(env: NodeJS.ProcessEnv, extension = createTeamWork({ env 
 					notify: () => {},
 				},
 			} as unknown as ExtensionToolContext;
-			const result = await tool.execute("call-1", params as never, undefined, undefined, ctx);
+			const result = await tool.execute("call-1", params as never, ui.signal, undefined, ctx);
 			const first = result.content[0];
 			return { text: first?.type === "text" ? first.text : "", details: result.details as Record<string, unknown> };
 		},

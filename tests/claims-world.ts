@@ -39,7 +39,7 @@ export interface SbState {
 	down?: boolean;
 	/** An sb from before `owner --here`, which refuses the option. */
 	old?: boolean;
-	/** Another device, asked as sb's holder asks it: an answer after five seconds, read for fifteen, so many tickets a minute. */
+	/** Another device, asked as sb's holder asks it: an answer after five seconds, kept as it was given for fifteen, so many tickets a minute. */
 	box?: Box;
 }
 export interface Box {
@@ -152,23 +152,24 @@ export function world(options: WorldOptions = {}) {
 	}
 	const calls: string[][] = [], gits: string[][] = [], slept: number[] = [], asked = new Map<string, number>();
 	let passed = 0;
-	const now = () => NOW + passed, sent: { id: string; at: number }[] = [];
+	const now = () => NOW + passed, sent: { id: string; at: number; held: boolean }[] = [];
 	/** What sb says of the box for one ticket, by the rules of its holder (src/link/holdowner.ts). */
 	const boxSays = (box: Box, id: string): Record<string, unknown> => {
 		const why = (w: string) => ({ unknown: [{ device: "box-2", why: w }] });
 		let last = sent.findLast((s) => s.id === id && now() - s.at < 15_000);
 		if (!last) {
 			if (sent.filter((s) => now() - s.at < 60_000).length >= box.limit) return why("rate limited");
-			sent.push((last = { id, at: now() }));
+			sent.push((last = { id, at: now(), held: box.holds?.includes(id) ?? false }));
 		}
 		if (now() - last.at < 5000) return why("pending");
-		return box.silent ? why("no answer") : { peers: [box.holds?.includes(id) ? { device: "box-2", hit: true, name: "m", relation: "doing" } : { device: "box-2", hit: false }] };
+		return box.silent ? why("no answer") : { peers: [last.held ? { device: "box-2", hit: true, name: "m", relation: "doing" } : { device: "box-2", hit: false }] };
 	};
 	/** Runs before a ttt or sb call is answered, to change the world under the action. */
-	const hooks: { before?: (argv: string[]) => void } = {};
+	const hooks: { before?: (argv: string[]) => void; /** Runs as the action begins to wait. */ sleeping?: (ms: number) => void } = {};
 	const envelope = (command: string, data: unknown) => ok(JSON.stringify({ v: 1, command, ok: true, data }));
 
 	const runner: Runner = async (bin, argv, run) => {
+		run.signal?.throwIfAborted();
 		if (bin === "git") gits.push(argv);
 		if (bin === "git") return spawnRunner("git", ["-c", "protocol.file.allow=always", ...argv], run);
 		const line = argv[0] === cli ? ["sb", ...argv.slice(1)] : bin === "gh" || bin === "glab" ? [bin, ...argv] : argv;
@@ -225,13 +226,18 @@ export function world(options: WorldOptions = {}) {
 		}
 	};
 	const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: join(repo.root, "home"), TTT_BIN: "ttt", PI_CODING_AGENT_DIR: agentDir };
-	const extension = createTeamWork({ runner, env, now, sleep: async (ms) => { slept.push(ms); passed += ms; } });
+	const extension = createTeamWork({ runner, env, now, sleep: async (ms, signal) => {
+		hooks.sleeping?.(ms);
+		signal?.throwIfAborted();
+		slept.push(ms);
+		passed += ms;
+	} });
 	const pi = loadPi(env, extension, options.sb === "none" ? [] : [{ name: "board_read", path: join(sbRoot, "src", "index.ts") }]);
 	return {
 		repo, pi, calls, gits, state, tickets, hooks, slept, agentDir, sent,
 		/** How long the action took on its own clock. */
 		took: () => passed,
-		call: (params: Record<string, unknown>, ui: { branch?: Record<string, unknown>[] } = {}) => pi.call(params, { cwd: repo.work, ...ui }),
+		call: (params: Record<string, unknown>, ui: { branch?: Record<string, unknown>[]; signal?: AbortSignal } = {}) => pi.call(params, { cwd: repo.work, ...ui }),
 		/** The calls that change something at the source. */
 		writes: () => calls.filter(([a, b]) => a !== "sb" && !["show", "capabilities", "--version", "config", "comments", "sync", "gh", "glab"].includes(a!) && !(a === "order" && b === "list")),
 	};

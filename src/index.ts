@@ -20,7 +20,7 @@ import { pickup } from "./actions/pickup.ts";
 import { release } from "./actions/release.ts";
 import { decline, forget, LABELS_TTT, setup } from "./actions/setup.ts";
 import type { ActionResult } from "./actions/types.ts";
-import { type Clock, realClock } from "./around.ts";
+import { type Clock, clockOf, realClock } from "./around.ts";
 import { dailySync } from "./daily-sync.ts";
 import { Params, type TeamWorkParams } from "./params.ts";
 import { overrideName, resolveProject, sessionEnv, workspaceDir } from "./project.ts";
@@ -121,7 +121,7 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 				}
 				return attachments(ttt, ticket, { features, env: baseEnv });
 			case "release":
-				return release(ttt, ticket, caps, { clock, project: await resolveProject(cwd), sb: sbOf(pi, ttt), names });
+				return release(ttt, ticket, caps, { clock: clockOf(clock, signal), project: await resolveProject(cwd), sb: sbOf(pi, ttt), names });
 			case "close":
 				return close(ttt, { ...params, ticket });
 			default:
@@ -176,7 +176,7 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 						break;
 					case "claims": {
 						const ttt = createTtt(runner, env, ctx.cwd, signal);
-						result = await claims(ttt, await capsOf(ttt), { clock, project: await resolveProject(ctx.cwd), sb: sbOf(pi, ttt), sync: () => syncToday(ttt, 120_000) });
+						result = await claims(ttt, await capsOf(ttt), { clock: clockOf(clock, signal), project: await resolveProject(ctx.cwd), sb: sbOf(pi, ttt), sync: () => syncToday(ttt, 120_000) });
 						break;
 					}
 					case "start":

@@ -1,5 +1,6 @@
 /** What `claims`, `release`, `start` and `pickup` share: the clock, ages, and one-line text from outside. */
 
+import { setTimeout as delay } from "node:timers/promises";
 import { isRecord } from "./ttt.ts";
 
 export const HOUR = 3600_000;
@@ -7,10 +8,14 @@ export const DAY = 24 * HOUR;
 
 export interface Clock {
 	now(): number;
-	sleep(ms: number): Promise<void>;
+	/** Rejects with an AbortError as soon as `signal` fires. */
+	sleep(ms: number, signal?: AbortSignal): Promise<void>;
 }
 
-export const realClock: Clock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
+export const realClock: Clock = { now: () => Date.now(), sleep: (ms, signal) => delay(ms, undefined, { signal }) };
+/** The clock of one call: its waits end when the call is stopped. */
+export const clockOf = (clock: Clock, signal: AbortSignal | undefined): Clock => ({ now: clock.now, sleep: (ms) => clock.sleep(ms, signal) });
+export const isAbort = (error: unknown): boolean => error instanceof Error && error.name === "AbortError";
 
 /** `21 h` under two days' hours, else whole days; never rounded up. */
 export function age(ms: number): string {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { realClock } from "../src/around.ts";
 import { ago, clones, type FakeTicket, fork, git, givenBack, main, project, userClaim, world, type WorldOptions } from "./claims-world.ts";
 
 const progress = (id: string, over: Partial<FakeTicket> = {}): FakeTicket => ({ id, status: "In Progress", title: `Page ${id}`, ...over });
@@ -196,6 +197,20 @@ test("C3-F001: one that is worked on here costs the devices nothing, and a devic
 	assert.ok(off.took() < 60_000);
 	assert.deepEqual(off.ids, []);
 	assert.match(off.text, /24 tickets were not put to the other devices/);
+});
+
+test("R2-F003: an aborted claims ends at once, also while it waits for the next batch", async () => {
+	const w = world({ tickets: many(20), sb: { box: { limit: 6 } } }), stop = new AbortController();
+	w.hooks.sleeping = (ms) => { if (ms >= 60_000) stop.abort(); };
+	await assert.rejects(w.call({ action: "claims" }, { signal: stop.signal }), { name: "AbortError" });
+	assert.ok(w.took() < 60_000, `${w.took() / 1000} s`);
+	for (const early of [true, false]) {
+		const real = new AbortController(), began = Date.now();
+		if (early) real.abort();
+		else setTimeout(() => real.abort(), 20);
+		await assert.rejects(realClock.sleep(3000, real.signal), { name: "AbortError" });
+		assert.ok(Date.now() - began < 2000);
+	}
 });
 
 test("C3-F001: with an sb that cannot leave the devices out, a ticket that was not asked has no known owner", async () => {
