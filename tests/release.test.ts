@@ -50,7 +50,8 @@ stays("a car nobody can place", owners({ kind: "car", relation: "unknown", match
 stays("another device has it", answer({ peers: [{ device: "box-2", hit: true, relation: "waiting", name: "m" }] }), /held on box-2/);
 stays("another device has it on a list", answer({ peers: [{ device: "box-2", hit: false, listed: "m" }] }), /on a list on box-2/);
 stays("another device does not answer", answer({ unknown: [{ device: "box-2", why: "no answer" }] }), /box-2 did not say \(no answer\)/);
-stays("a device that is never asked, said in one line", answer({ peers: [{ device: "box-1", hit: false }], unknown: [{ device: "box-2", why: "not asked" }, { device: "box-3", why: "not asked" }] }), /^- box-2, box-3 are never asked about it: [^\n]*every device's answer[^\n]*$/m);
+stays("R2-F008: a device that was not asked, with every reason there may be, in one line", answer({ peers: [{ device: "box-1", hit: false }], unknown: [{ device: "box-2", why: "not asked" }, { device: "box-3", why: "not asked" }] }), /^- box-2, box-3 were not asked about it\. A device is not asked when the project is not shared with it, one side lacks dispatch trust, its sb is too old for it, or sb here cannot tell the ticket's project\. A release needs every device's answer$/m);
+stays("R2-F009: a device that has no answer left this minute", answer({ unknown: [{ device: "box-2", why: "rate limited" }] }), /^- box-2 did not say \(rate limited\): ask again in a minute$/m);
 for (const [field, value] of [["partial", ["trainboard"]], ["cars", "unknown (sb server starting)"], ["net", "unknown (no look)"]] as const) stays(`sb cannot read ${field}`, answer({ [field]: value }), /sb could not read/);
 stays("sb does not answer", { ...free, sb: { down: true } }, /sb did not answer/);
 stays("sb does not read its pool", { ...free, sb: { items: "down" } }, /sb did not answer/);
@@ -119,6 +120,73 @@ test("C3-F003: who took it and is In Progress again needs nothing", async () => 
 	};
 	const { text } = await w.call({ action: "release", ticket: "MP-1" });
 	assert.match(text, /taken during the write[^\n]*\n- «other main» has it \(doing\)\nThe ticket reads In Progress again: nothing is left to do\./);
+});
+
+const boxed = (over: Record<string, unknown> = {}) => ({ ...free, sb: { ...(free.sb as object), box: { limit: 6, ...over } } });
+
+test("R2-F002: the read after the write puts a new question to the devices, past the fifteen seconds sb repeats their old answer", async () => {
+	const w = world(boxed());
+	w.hooks.before = (argv) => { if (argv[0] === "status") w.state.box!.holds = ["MP-1"]; };
+	const { text, details } = await w.call({ action: "release", ticket: "MP-1" });
+	assert.match(text, /taken during the write:\n- it is held on box-2 \(doing\)\n/);
+	assert.deepEqual(details.takenMeanwhile, ["it is held on box-2 (doing)"]);
+	assert.equal(w.sent.length, 2, "one question before the write and one after it");
+	assert.ok(w.took() <= 30_000, `${w.took() / 1000} s`);
+	const alone = world(free);
+	await alone.call({ action: "release", ticket: "MP-1" });
+	assert.deepEqual(alone.slept, [], "without other devices nothing is waited for");
+});
+
+test("R2-F002: a stop ends that wait at once, and the reply says what was not read again", async () => {
+	// Stopped in the wait for a new answer, and later, while the device still answers.
+	for (const [wait, unread, unconfirmed] of [[1, /Not read again after the write, because the call was stopped: the ticket's status, the pool, who has it\./, true], [2, /Not read again after the write, because the call was stopped: who has it\./, false]] as const) {
+		const w = world(boxed()), stop = new AbortController();
+		let waits = 0, written = false;
+		w.hooks.before = (argv) => { written ||= argv[0] === "status"; };
+		w.hooks.sleeping = () => { if (written && ++waits === wait) stop.abort(); };
+		const { text, details } = await w.call({ action: "release", ticket: "MP-1" }, { signal: stop.signal });
+		assert.deepEqual(w.writes(), WRITE);
+		assert.equal(waits, wait);
+		assert.match(text, unread);
+		assert.equal(/^Released MP-1: In Progress → Todo, as ttt reported it\./.test(text), unconfirmed);
+		assert.match(text, /Whoever began on it meanwhile puts it back with action=start\./);
+		assert.equal(details.released, true);
+	}
+	const early = world(boxed()), stop = new AbortController();
+	early.hooks.sleeping = () => stop.abort();
+	await assert.rejects(early.call({ action: "release", ticket: "MP-1" }, { signal: stop.signal }), { name: "AbortError" });
+	assert.deepEqual(early.writes(), []);
+});
+
+test("R2-F005: when only the pool does not answer after the write, the user's own record is no taker", async () => {
+	const w = world(free);
+	w.hooks.before = (argv) => { if (argv[0] === "status") w.state.items = "down"; };
+	const { text, details } = await w.call({ action: "release", ticket: "MP-1" });
+	assert.equal(details.takenMeanwhile, undefined);
+	assert.match(text, /^Released MP-1: In Progress → Todo\. Only its status changed/);
+	assert.match(text, /^Not known after the write: p_userclaim22 is claimed, and sb did not say by whom; sb did not answer what is in the pool\./m);
+});
+
+test("R2-F006: who took it is told to start again only while the ticket reads Todo", async () => {
+	const after = async (status: string | undefined) => {
+		const w = world(free);
+		let written = false;
+		w.hooks.before = (argv) => {
+			if (argv[0] === "status") written = true;
+			else if (written && argv[0] === "show") {
+				w.state.owners["MP-1"] = { owners: [main()] };
+				if (status) w.tickets.get("MP-1")!.status = status;
+				else w.tickets.delete("MP-1");
+			}
+		};
+		return (await w.call({ action: "release", ticket: "MP-1" })).text;
+	};
+	assert.match(await after("Todo"), /The ticket reads Todo\. Tell whoever has it: team_work action=start ticket=MP-1 there puts it back to In Progress\./);
+	const done = await after("Done");
+	assert.match(done, /«other main» has it \(doing\)\nThe ticket reads Done: somebody moved it there meanwhile\. Tell whoever has it; a start may be refused\. Nothing more was written\./);
+	assert.doesNotMatch(done, /puts it back/);
+	const unknown = await after(undefined);
+	assert.match(unknown, /What the ticket reads now is not known\. Look at it: if it reads Todo, tell whoever has it: team_work action=start ticket=MP-1 there puts it back to In Progress\./);
 });
 
 test("C3-F006: the reply says that the pool gives the work by its item, not by its ticket", async () => {

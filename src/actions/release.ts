@@ -3,14 +3,14 @@
  * nothing else, when its work came back to sb's pool and stood there a day
  * untaken. Whatever does not answer counts against it. It is read once in
  * full, right before the write once more for who took it meanwhile, and once
- * after it: ttt has no write that holds only while the ticket is as it was
+ * after it, with a new question to the other devices: ttt has no write that holds only while the ticket is as it was
  * read, so work that begins during the write is named, not undone.
  */
 
-import { age, type Clock, DAY, fold, mentions, oneLine, text } from "../around.ts";
+import { age, type Clock, DAY, fold, isAbort, mentions, oneLine, text } from "../around.ts";
 import { boundTip, lookBranches } from "../branches.ts";
 import type { Project } from "../project.ts";
-import { askOwners, cameBack, type CameBack, describeBack, describeRow, holds, isRecordOnly, type PoolItem, type Sb } from "../sb.ts";
+import { askOwners, cameBack, type CameBack, describeBack, describeRow, holds, isRecordOnly, KEPT_MS, NOT_ASKED, type PoolItem, type Sb } from "../sb.ts";
 import { readTicket, type TicketDoc } from "../ticket.ts";
 import { type Capabilities, dataOf, TeamWorkRefusal, type Ttt } from "../ttt.ts";
 import { JSON_TTT, statusNames } from "./claims.ts";
@@ -50,22 +50,31 @@ function handoffReasons({ handoffs: [handoff] }: TicketDoc, moved: number | unde
 interface Holders {
 	held: string[];
 	open: string[];
+	/** The devices with no answer left this minute, which speak against it too. */
+	limited: string[];
+	/** Whether any device answered. */
+	answered: boolean;
 }
+const didNotSay = (device: string, why = "rate limited") => `${device} did not say (${why})`;
+/** What speaks against a release. */
+const against = ({ held, open, limited }: Holders) => [...held, ...open, ...limited.map((d) => `${didNotSay(d)}: ask again in a minute`)];
 
 async function holdersOf(sb: Sb, ticket: string, items: PoolItem[] | undefined, clock: Clock): Promise<Holders> {
 	const owners = (await askOwners(sb, [ticket], clock)).get(ticket);
-	if (!owners) return { held: [], open: ["sb did not answer who has it"] };
-	const never = owners.silent.filter((s) => s.why === "not asked").map((s) => s.device);
+	if (!owners) return { held: [], open: ["sb did not answer who has it"], limited: [], answered: false };
+	const silent = (why: string) => owners.silent.filter((s) => s.why === why).map((s) => s.device), never = silent("not asked"), limited = silent("rate limited");
+	// The user's own claim at the source is a pool record that says so; a claim without a session that no record here explains may be anybody's.
+	const unexplained = owners.rows.filter((r) => isRecordOnly(r) && r.relation === "claimed" && !items?.some((i) => i.id === r.item && i.userHeld)).map((r) => `${r.item ?? "its pool item"} is claimed`);
 	const held = [
 		...owners.rows.filter((r) => holds(r, clock.now())).map(describeRow),
-		// The user's own claim at the source is a pool record that says so; a claim without a session that no record here explains may be anybody's.
-		...owners.rows.filter((r) => isRecordOnly(r) && r.relation === "claimed" && !items?.some((i) => i.id === r.item && i.userHeld)).map((r) => `${r.item ?? "its pool item"} is claimed, and this project's pool does not say by whom`),
+		...(items ? unexplained.map((u) => `${u}, and this project's pool does not say by whom`) : []),
 		...owners.peers.flatMap((p) => (p.hit ? [`it is held on ${p.device}${p.relation ? ` (${p.relation})` : ""}`] : [])),
 	];
-	return { held, open: [
+	return { held, limited, answered: owners.peers.length > 0, open: [
+		...(items ? [] : unexplained.map((u) => `${u}, and sb did not say by whom`)),
 		...owners.peers.flatMap((p) => (!p.hit && p.listed ? [`it is on a list on ${p.device}`] : [])),
-		...owners.silent.filter((s) => s.why !== "not asked").map((s) => `${s.device} did not say (${s.why})`),
-		...(never.length > 0 ? [`${never.join(", ")} ${never.length === 1 ? "is" : "are"} never asked about it: this project is not shared with ${never.length === 1 ? "it" : "them"}, or one side lacks dispatch trust. A release needs every device's answer`] : []),
+		...owners.silent.filter((s) => s.why !== "not asked" && s.why !== "rate limited").map((s) => didNotSay(s.device, s.why)),
+		...(never.length > 0 ? [`${never.join(", ")} ${never.length === 1 ? "was" : "were"} not asked about it. A device is not asked when ${NOT_ASKED}. A release needs every device's answer`] : []),
 		...(owners.gaps.length > 0 ? [`sb could not read ${owners.gaps.join(", ")}`] : []),
 	] };
 }
@@ -120,34 +129,60 @@ export async function release(ttt: Ttt, given: string, caps: Capabilities, look:
 	if (first.length > 0 || !sb || !progress || !todo) return stays(id, first);
 
 	const items = await sb.items(), holders = await holdersOf(sb, id, items, clock), pool = poolReasons(items, id, clock.now());
-	const quick = [...handoffReasons(doc, pool.moved), ...holders.held, ...holders.open, ...pool.why];
+	const quick = [...handoffReasons(doc, pool.moved), ...against(holders), ...pool.why];
 	if (quick.length > 0) return stays(id, quick);
 	const slow = [...await branchReasons(ttt, look.project, id, items ?? [], clock.now()), ...await orderReasons(ttt, id)];
 	if (slow.length > 0) return stays(id, slow);
 
 	// Fetching took a while; whoever took it since keeps it.
-	const itemsBefore = await sb.items(), holdersNow = await holdersOf(sb, id, itemsBefore, clock), itemsNow = await sb.items(), poolNow = poolReasons(itemsNow, id, clock.now()), docNow = await readTicket(ttt, id);
-	const again = [...holdersNow.held, ...holdersNow.open, ...poolNow.why, ...ticketReasons(docNow, names, progress), ...handoffReasons(docNow, poolNow.moved)], { back } = poolNow;
+	const itemsBefore = await sb.items(), holdersNow = await holdersOf(sb, id, itemsBefore, clock), asked = clock.now(), itemsNow = await sb.items(), poolNow = poolReasons(itemsNow, id, clock.now()), docNow = await readTicket(ttt, id);
+	const again = [...against(holdersNow), ...poolNow.why, ...ticketReasons(docNow, names, progress), ...handoffReasons(docNow, poolNow.moved)], { back } = poolNow;
 	if (again.length > 0 || !back) return stays(id, again);
 	await dataOf(ttt, ["status", id, "--set", "todo"], "status");
 
+	// The write stands whatever follows. A stop ends the reading, and the reply says what it did not come to.
+	const missed: string[] = [];
+	const reread = async <T>(what: string, read: () => Promise<T>): Promise<T | undefined> => {
+		if (missed.length === 0) {
+			try {
+				return await read();
+			} catch (error) {
+				if (!isAbort(error)) throw error;
+			}
+		}
+		missed.push(what);
+		return undefined;
+	};
+	// Until then sb would only repeat what the devices said before the write.
+	const kept = holdersNow.answered ? asked + KEPT_MS - clock.now() : 0;
 	// The ticket first: a start takes its hold in sb before it writes to the tracker, so whoever shows here has a row there.
-	const after = await readTicket(ttt, id).then((d) => d.ticket.status, () => undefined), reads = after ? oneLine(after, 40) : "as unknown";
-	const itemsAfter = await sb.items(), holdersAfter = await holdersOf(sb, id, itemsAfter, clock), taken = [...new Set([...holdersAfter.held, ...(itemsAfter ? busyItems(itemsAfter, id) : [])])];
-	const details = { action: "release", ticket: id, released: true, from: progress, to: todo, cameBack: back };
+	const after = await reread("the ticket's status", async () => {
+		if (kept > 0) await clock.sleep(kept);
+		return readTicket(ttt, id).then((d) => d.ticket.status, (error: unknown) => {
+			if (isAbort(error)) throw error;
+			return undefined;
+		});
+	});
+	const itemsAfter = await reread("the pool", () => sb.items()), holdersAfter = await reread("who has it", () => holdersOf(sb, id, itemsAfter, clock));
+	const taken = [...new Set([...holdersAfter?.held ?? [], ...(itemsAfter ? busyItems(itemsAfter, id) : [])])], unconfirmed = missed.includes("the ticket's status");
+	const notRead = missed.length > 0 ? [`Not read again after the write, because the call was stopped: ${missed.join(", ")}.`] : [];
+	const details = { action: "release", ticket: id, released: true, from: progress, to: todo, cameBack: back, ...(missed.length > 0 ? { notReadAgain: missed } : {}) };
 	if (taken.length > 0) {
-		const next = after === progress
-			? `The ticket reads ${progress} again: nothing is left to do.`
-			: `The ticket reads ${reads}. Tell whoever has it: team_work action=start ticket=${id} there puts it back to ${progress}. Nothing more was written.`;
-		return { text: [`Released ${id}: ${progress} → ${todo}, but it was taken during the write:`, ...taken.map((t) => `- ${t}`), next].join("\n"), details: { ...details, takenMeanwhile: taken } };
+		const again = `team_work action=start ticket=${id} there puts it back to ${progress}. Nothing more was written.`;
+		const next = after === progress ? `The ticket reads ${progress} again: nothing is left to do.`
+			: after === todo ? `The ticket reads ${todo}. Tell whoever has it: ${again}`
+			: after === undefined ? `What the ticket reads now is not known. Look at it: if it reads ${todo}, tell whoever has it: ${again}`
+			: `The ticket reads ${oneLine(after, 40)}: somebody moved it there meanwhile. Tell whoever has it; a start may be refused. Nothing more was written.`;
+		return { text: [`Released ${id}: ${progress} → ${todo}, but it was taken during the write:`, ...taken.map((t) => `- ${t}`), next, ...notRead].join("\n"), details: { ...details, takenMeanwhile: taken } };
 	}
-	if (after !== todo) throw new TeamWorkRefusal(`The tracker did not confirm the release of ${id}: ttt reported a write, and the ticket reads ${reads} instead of ${todo}. Look at the ticket; nothing was retried.`);
-	const unread = [...holdersAfter.open, ...(itemsAfter ? [] : ["sb did not answer what is in the pool"])];
+	if (after !== todo && !unconfirmed) throw new TeamWorkRefusal(`The tracker did not confirm the release of ${id}: ttt reported a write, and the ticket reads ${after ? oneLine(after, 40) : "as unknown"} instead of ${todo}. Look at the ticket; nothing was retried.`);
+	const unread = [...holdersAfter?.open ?? [], ...(holdersAfter?.limited ?? []).map((d) => didNotSay(d)), ...(itemsAfter || missed.includes("the pool") ? [] : ["sb did not answer what is in the pool"])];
+	const doubts = [...(unread.length > 0 ? [`Not known after the write: ${unread.join("; ")}.`] : []), ...notRead];
 	return {
 		text: [
-			`Released ${id}: ${progress} → ${todo}. Only its status changed; it is still assigned to the current user, and its work is still in the pool: claim it there as ${back.item}, not by the ticket, which this computer keeps as claimed.`,
+			`Released ${id}: ${progress} → ${todo}${unconfirmed ? ", as ttt reported it" : ""}. Only its status changed; it is still assigned to the current user, and its work is still in the pool: claim it there as ${back.item}, not by the ticket, which this computer keeps as claimed.`,
 			describeBack(back, clock.now()),
-			...(unread.length > 0 ? [`Not known after the write: ${unread.join("; ")}. Whoever began on it meanwhile puts it back with action=start.`] : []),
+			...(doubts.length > 0 ? [`${doubts.join(" ")} Whoever began on it meanwhile puts it back with action=start.`] : []),
 		].join("\n"),
 		details,
 	};

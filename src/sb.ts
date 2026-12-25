@@ -15,6 +15,8 @@ const PACKAGE = "pi-straw-boss";
 const ASK_MS = 15_000;
 /** How long sb gives another device to answer (its OWNER_MS). */
 export const DEVICE_MS = 5_000;
+/** How long sb repeats what the devices said of a ticket before it asks them anew (its COLLECT_MS). */
+export const KEPT_MS = 15_000;
 
 /** One sighting of a ticket. Fields as sb's `owner --json` names them. */
 export interface OwnerRow {
