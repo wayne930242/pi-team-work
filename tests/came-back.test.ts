@@ -81,6 +81,17 @@ test("C3-F010: what gives a claim back is named as a call, with the session's ow
 	assert.doesNotMatch((await only.call({ action: "start", ticket: "MP-1" }, { branch: [started("MP-2", 5)] })).text, /no open todo/);
 });
 
+test("R2-F004: a todo that only names the ticket is not offered to be given back, and alone is no claim", async () => {
+	const names = (todo: number) => mine({ match: "subject", relation: "next", evidence: [{ source: "todo", todo }] });
+	const w = world({ tickets: [MP1], sb: { owners: { "MP-2": { owners: [mine(), names(12)] }, "MP-3": { owners: [names(13)] } } } });
+	const { text, details } = await w.call({ action: "start", ticket: "MP-1" }, { branch: [started("MP-2", 5), started("MP-3", 4)] });
+	assert.match(text, /back: \[4\]\}/);
+	assert.match(text, /already claimed MP-2 \(#4, 5 d ago\), with/);
+	assert.deepEqual(details.idleClaims, ["MP-2"]);
+	const busy = world({ tickets: [MP1], sb: { owners: { "MP-2": { owners: [mine(), { ...names(12), child: { name: "w", state: "running" } }] } } } });
+	assert.equal((await busy.call({ action: "start", ticket: "MP-1" }, { branch: [started("MP-2", 5)] })).details.idleClaims, undefined, "a worker on it counts by whatever todo it runs");
+});
+
 test("C3-F002: start asks about its own earlier claims on this computer alone, six at most; an sb that cannot is not asked in another way", async () => {
 	const w = world({ tickets: [MP1] });
 	await w.call({ action: "start", ticket: "MP-1" }, { branch: Array.from({ length: 20 }, (_, i) => started(`MP-${i + 10}`, 20 - i)) });

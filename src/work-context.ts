@@ -48,7 +48,7 @@ export function workContext(tools: Tools, clock: Clock, session?: SessionView): 
 				// Whose claim it is, this computer knows. The devices' answers stay for a start, which needs them.
 				const owners = await sb.here(claim.ticket);
 				if (!owners || owners.gaps.length > 0) return [];
-				const rows = owners.rows.filter(works), mine = rows.filter((r) => r.session === own);
+				const rows = owners.rows.filter(works), mine = rows.filter((r) => r.session === own && r.bound);
 				return mine.length > 0 && !rows.some((r) => r.running || isCar(r)) ? [{ ...claim, todos: [...new Set(mine.flatMap((r) => r.todo ?? []))] }] : [];
 			})).flat();
 			if (idle.length === 0) return undefined;

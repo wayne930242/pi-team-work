@@ -29,6 +29,8 @@ export interface OwnerRow {
 	since?: number;
 	/** The subagent working on it, when sb sees it run. */
 	running: boolean;
+	/** Its record names the ticket itself; else only its text mentions it. */
+	bound: boolean;
 	/** Claimed by something sb knows by a word only, not by a session. */
 	by?: string;
 	device?: string;
@@ -112,7 +114,7 @@ export function readOwners(doc: unknown): Owners | undefined {
 	if (!owners || !peers || !silent || !owners.every((o) => text(o.kind) && text(o.relation))) return undefined;
 	return {
 		rows: owners.map((o) => ({
-			kind: String(o.kind), relation: String(o.relation), running: record(o.child).state === "running",
+			kind: String(o.kind), relation: String(o.relation), running: record(o.child).state === "running", bound: o.match === "ticket",
 			...(text(o.session) ? { session: String(o.session) } : {}), ...(text(o.name) ? { name: oneLine(o.name, 40) } : {}), ...(text(o.state) ? { state: oneLine(o.state, 40) } : {}),
 			...(text(o.train) ? { train: oneLine(o.train, 40) } : {}), ...(text(o.device) ? { device: oneLine(o.device, 40) } : {}), ...(text(o.item) ? { item: oneLine(o.item, 40) } : {}), ...(time(o.since) !== undefined ? { since: time(o.since)! } : {}), ...(isRecord(o.taken) ? { taken: true as const } : {}),
 			...((e) => ({ ...(text(e.by) ? { by: oneLine(e.by, 40) } : {}), ...(Number.isSafeInteger(e.todo) ? { todo: Number(e.todo) } : {}) }))(record(Array.isArray(o.evidence) ? o.evidence[0] : undefined)),
