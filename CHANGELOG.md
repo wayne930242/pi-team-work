@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - New read-only `claims` action: your tickets that stand still. It lists In Progress tickets without an owner or without work for 3 days, In Review tickets with no car, owner or activity for 7 days, and Done tickets whose own checklist has open boxes. A device that did not answer is named and never counts as “no owner”; a long list is asked in batches, oldest claims first. It needs ttt 3.22.0; owners and cars need pi-straw-boss.
 - New `release` action: one ticket from In Progress back to Todo, status only, when its work stood in pi-straw-boss's pool for a day and nobody has it. Anything that cannot be read keeps the ticket as it is. It reads again after the write, with a new question to the other devices, and names whoever took the ticket meanwhile. A remote other than origin that does not answer, and from which no branch of the ticket was ever fetched, is named and left out.
