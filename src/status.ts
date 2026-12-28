@@ -9,6 +9,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { decode } from "@toon-format/toon";
 import { type Decision, readDecision } from "./decisions.ts";
+import { ITSAPLAN_KEY_ENV } from "./itsaplan.ts";
 import { legacyPaths, type TttPaths } from "./paths.ts";
 import { type Project, workspaceDir } from "./project.ts";
 import { capLine, knownSource, safeDate, safeId, safePath } from "./sanitize.ts";
@@ -99,6 +100,8 @@ export function readWorkspace(dir: string, paths: TttPaths = legacyPaths(dir)): 
 		target = str(source === "github" ? forge.repo : forge.project);
 		const labels = isRecord(forge.labels) ? forge.labels : {};
 		missingLabels = (["in_progress", "in_review"] as const).filter((role) => !str(labels[role])).map((role) => role.replace("_", "-"));
+	} else if (source === "itsaplan") {
+		target = isRecord(sourceDoc.itsaplan) ? str(sourceDoc.itsaplan.project) : undefined;
 	} else {
 		const team = (project ? str(project.team) : undefined) ?? str(local.team);
 		const entry = team ? teams[team] : undefined;
@@ -109,13 +112,14 @@ export function readWorkspace(dir: string, paths: TttPaths = legacyPaths(dir)): 
 	const users = isRecord(settings.users) ? settings.users : {};
 	const names = new Set<string>();
 	let user: string | undefined;
+	const plan = source === "itsaplan";
 	for (const key of current) {
-		names.add(key);
+		if (!plan) names.add(key);
 		const entry = users[key];
 		if (isRecord(entry)) {
-			for (const field of ["id", "email", "displayName"]) {
+			for (const field of plan ? ["email"] : ["id", "email", "displayName"]) {
 				const value = str(entry[field]);
-				if (value) names.add(value);
+				if (value) names.add(plan ? value.toLowerCase() : value);
 			}
 			user ??= str(entry.id) ?? key;
 		} else user ??= key;
@@ -129,7 +133,7 @@ export function readWorkspace(dir: string, paths: TttPaths = legacyPaths(dir)): 
 		.filter((t) => t.localStatus === "in-progress")
 		.filter((t) => {
 			const assignee = str(t.assignee);
-			return !assignee || names.size === 0 || names.has(assignee);
+			return !assignee || current.length === 0 || names.has(plan ? assignee.toLowerCase() : assignee);
 		})
 		.map((t) => String(t.id));
 
@@ -145,12 +149,43 @@ export function readWorkspace(dir: string, paths: TttPaths = legacyPaths(dir)): 
 	};
 }
 
+/** The workspace's source settings: a shared project.toon's over the personal config's. */
+const sourceOf = (paths: TttPaths): Doc | undefined => [readToon(paths.project)?.source, readToon(paths.config)?.source].find(isRecord);
+
+/** The instance and project of an It's a Plan workspace. Its ticket ids are numbers that each instance counts for itself. */
+export function planScope(paths: TttPaths): { instance: string; project: string } | undefined {
+	const plan = sourceOf(paths)?.itsaplan;
+	const instance = isRecord(plan) ? str(plan.base_url) : undefined, project = isRecord(plan) ? str(plan.project) : undefined;
+	return instance && project ? { instance, project } : undefined;
+}
+
+/**
+ * The variable an It's a Plan workspace reads its API key from; undefined when local.toon, which names it,
+ * is missing or unusable. Read anew each time: a kept decode could name the variable of before.
+ */
+export function planKeyName(paths: TttPaths): string | undefined {
+	try {
+		const local = decode(readFileSync(paths.local, "utf8"));
+		return isRecord(local) ? str(local.itsaplan_api_key_env ?? ITSAPLAN_KEY_ENV) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The fields of a configured user that ttt may name an assignee by. It names an It's a Plan assignee by
+ * email alone, so there a display name or username that reads like another member's email must not count.
+ */
+function nameFields(paths: TttPaths): readonly string[] {
+	return sourceOf(paths)?.type === "itsaplan" ? ["email"] : ["id", "email", "login", "displayName"];
+}
+
 /** Every name the one current user goes by at the source, folded; empty when there is none, or more than one. */
 export function currentUserNames(paths: TttPaths): string[] {
 	const current = readToon(paths.local)?.current_user, keys = Array.isArray(current) ? current.map(String) : str(current) ? [String(current)] : [];
 	if (keys.length !== 1) return [];
 	const users = readToon(paths.config)?.users, entry = isRecord(users) ? users[keys[0]!] : undefined;
-	return isRecord(entry) ? ["id", "email", "login", "displayName"].flatMap((field) => str(entry[field])?.toLowerCase() ?? []) : [];
+	return isRecord(entry) ? nameFields(paths).flatMap((field) => str(entry[field])?.toLowerCase() ?? []) : [];
 }
 
 /** Listing uses all configured accounts, unlike writes that require one person. */
@@ -158,11 +193,11 @@ export function listingNames(paths: TttPaths, current: unknown): string[] | unde
 	const keys = Array.isArray(current) ? current : [current];
 	const users = readToon(paths.config)?.users;
 	if (!keys.length || !isRecord(users)) return undefined;
-	const names = new Set<string>();
+	const names = new Set<string>(), fields = nameFields(paths);
 	for (const key of keys) {
 		const entry = typeof key === "string" ? users[key] : undefined;
 		if (!isRecord(entry)) return undefined;
-		const values = ["id", "email", "login", "displayName"].flatMap(field => str(entry[field])?.toLowerCase() ?? []);
+		const values = fields.flatMap(field => str(entry[field])?.toLowerCase() ?? []);
 		if (!values.length) return undefined;
 		for (const value of values) names.add(value);
 	}
@@ -193,6 +228,8 @@ function sourceLabel(source: string): string {
 			return "linear team";
 		case "trello":
 			return "trello board";
+		case "itsaplan":
+			return "itsaplan project";
 		case "github":
 			return "github";
 		case "gitlab":

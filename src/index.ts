@@ -31,10 +31,11 @@ import { checkAbilities, FIELDS, isEveryday, prepare, runEveryday } from "./ever
 import { refuseElsewhere } from "./own-project.ts";
 import { FIELD_HELP, Params, projectParams, type TeamWorkParams } from "./params.ts";
 import { overrideName, resolveProject, sessionEnv, workspaceDir } from "./project.ts";
-import { createPathsCache } from "./paths.ts";
+import { createPathsCache, lookupPaths } from "./paths.ts";
 import { createSb, sbCli } from "./sb.ts";
-import { currentUserNames, readWorkspace } from "./status.ts";
-import { checkTrackerComment } from "./tracker-comment.ts";
+import { refuseSecrets } from "./secrets.ts";
+import { currentUserNames, planKeyName, readWorkspace } from "./status.ts";
+import { checkTrackerComment, postedTexts } from "./tracker-comment.ts";
 import { refuseFlags, ticketOf } from "./ticket-ref.ts";
 import { registerSeam, startForSession } from "./seam.ts";
 import { registerPrompt } from "./prompt.ts";
@@ -51,7 +52,7 @@ export const DESCRIPTION = [
 ].join(" ");
 
 const ACTION_HELP = [
-	"Work with tickets (GitHub, GitLab, Linear, Trello, local board) through ttt, in the current workspace. Use this instead of gh, glab or ttt; rarer steps go to those.",
+	"Work with tickets (GitHub, GitLab, Linear, Trello, It's a Plan, local board) through ttt, in the current workspace. Use this instead of gh, glab or ttt; rarer steps go to those.",
 	"No dialog in your own project: create opens a ticket and returns a todo seed (todo links an existing todo); comment posts body as a progress note; edit; close completes merged work. A ticket with its own commit goes in tickets, even one. A ticket in a work order closes alone, with mergedSha, from the copy that writes the order.",
 	"Read-only: show; list (search and filters); next (free Todo tickets by priority); comments (one in full, or previews); attachments (downloads); claims (your stalled tickets); pickup (latest handoff and risk, checked against origin/<branch>, with a todo seed).",
 	"start claims a ticket when work begins and returns its handoff, comments and todo seed; keep the seed's metadata. If it was already yours, check the holders first. Never retry a refused claim. release returns an untaken ticket to Todo.",
@@ -103,6 +104,12 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 		const caps = checked.get(ttt.cwd) ?? await checkCapabilities(ttt);
 		checked.set(ttt.cwd, caps);
 		return caps;
+	}
+
+	/** For a post: asked anew, since the workspace may have moved to another tracker, and with it to another key. */
+	function capsForPost(ttt: Ttt): Promise<Capabilities> {
+		checked.delete(ttt.cwd);
+		return capsOf(ttt);
 	}
 
 	/** The day's `ttt sync` of the project, when it is due. */
@@ -268,6 +275,14 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 						};
 						const currentName = async () => ((ws) => (ws ? readWorkspace(ws.dir, ws.files)?.currentUserDisplayName : undefined))(await filesOf());
 						const names = async () => ((ws) => (ws ? currentUserNames(ws.files) : []))(await filesOf());
+						// ttt says what the workspace is and where its settings are, asked anew: a guess could miss the variable.
+						const refusePlanKey = async (caps: Capabilities, texts: readonly (string | undefined)[]) => {
+							if (caps.workspace?.source !== "itsaplan" || !texts.some(Boolean)) return;
+							const files = await lookupPaths(runner, env, ctx.cwd, signal);
+							const name = files && planKeyName(files);
+							if (!name) throw new TeamWorkRefusal("Could not read which variable holds the It's a Plan key, so the text was not checked for it; nothing posted. Run `ttt config paths`: it must work, and the local.toon it names must exist (without one, run setup).");
+							refuseSecrets(texts, env, [name]);
+						};
 						const personalMissing = async () => ((ws) => (ws ? readWorkspace(ws.dir, ws.files)?.personalMissing === true : false))(await filesOf());
 						refuseFlags([params.ticket, params.parent, ...(params.tickets ?? []).map((t) => t.ticket)]);
 						const everyday = isEveryday(params) ? prepare(params, ctx.cwd, env) : undefined;
@@ -275,17 +290,23 @@ export function createTeamWork(options: TeamWorkOptions = {}) {
 						if (params.action === "comments" && (params.body !== undefined || params.bodyFile !== undefined)) throw new TeamWorkRefusal("comments only reads; action=comment posts.");
 						if (everyday) {
 							const ttt = createTtt(runner, env, ctx.cwd, signal);
-							const caps = await capsOf(ttt);
+							const caps = await (everyday.texts.some(Boolean) ? capsForPost(ttt) : capsOf(ttt));
 							try {
 								checkAbilities(everyday, caps);
 							} catch (error) {
 								checked.delete(ttt.cwd);
 								throw error;
 							}
+							await refusePlanKey(caps, everyday.texts);
 							result = await runEveryday(ttt, everyday, { caps, ui, personalMissing, ...(signal ? { signal } : {}) });
 							break;
 						}
-						result = await ticketAction(params, createTtt(runner, env, ctx.cwd, signal), pi, ctx.sessionManager.getSessionId(), ui, workContext(() => toolsOf(pi), clock, ctx.sessionManager), names, personalMissing, signal);
+						const ttt = createTtt(runner, env, ctx.cwd, signal), texts = postedTexts(params);
+						if (texts.some(Boolean)) {
+							required(params, ["ticket"]);
+							await refusePlanKey(await capsForPost(ttt), texts);
+						}
+						result = await ticketAction(params, ttt, pi, ctx.sessionManager.getSessionId(), ui, workContext(() => toolsOf(pi), clock, ctx.sessionManager), names, personalMissing, signal);
 						if (params.action === "start" || params.action === "pickup") {
 							// In the background, and past this call's abort: nobody waits for it.
 							void syncToday(createTtt(runner, env, ctx.cwd), 180_000).catch(() => undefined);

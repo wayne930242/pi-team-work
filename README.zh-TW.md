@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-pi-team-work 為 [pi](https://pi.dev) 提供 `team_work` 工具，透過 [ttt（team-toon-tack）](https://github.com/wayne930242/team-toon-tack) 處理 GitHub、GitLab、Linear、Trello 和本機看板的任務，日常的建立、搜尋、留言、修改和結案都包含在內。交接留言記在任務上，包含分支、提交、驗證結果和下一步，讓另一個工作階段能從儲存庫的副本接手。
+pi-team-work 為 [pi](https://pi.dev) 提供 `team_work` 工具，透過 [ttt（team-toon-tack）](https://github.com/wayne930242/team-toon-tack) 處理 GitHub、GitLab、Linear、Trello、It's a Plan 和本機看板的任務，日常的建立、搜尋、留言、修改和結案都包含在內。交接留言記在任務上，包含分支、提交、驗證結果和下一步，讓另一個工作階段能從儲存庫的副本接手。
 
 ## 安裝
 
@@ -14,6 +14,16 @@ pi install npm:pi-team-work
 依本文設定請使用 ttt 3.21.0 以上版本。若要建立或使用 Linear 或 Trello 的共用專案設定，請使用 ttt 3.21.1 以上版本。
 
 在專案的工作目錄啟動 pi。用 `setup` 建立 ttt 工作區；若團隊已共用 `.ttt/project.toon`，則只需完成個人設定。
+
+### It's a Plan
+
+請使用在 `ttt capabilities --toon` 的 `sources` 欄位列出 `itsaplan` 的 ttt 版本。
+若要建立新工作區，請呼叫 `team_work {"action":"setup","options":{"source":"itsaplan","baseUrl":"https://plan.example.com/api","project":"acme.MKT"}}`，並換成自己的 REST API 根網址和專案識別碼（`<team>.<KEY>`）。
+在 pi 的環境中設定 `ITSAPLAN_API_KEY`；若金鑰已存於其他環境變數，請用 `apiKeyEnv` 指定變數名稱。
+也可用 `webUrl` 指定任務連結所用的網頁網址，或用 `user` 指定專案成員的電子郵件或使用者名稱。
+
+若團隊已共用 `.ttt/project.toon`，請省略來源、API 根網址和專案識別碼。
+設定時會先請你確認檔案中的 API 根網址和專案，ttt 才會傳送 API 金鑰。
 
 ## 操作
 
@@ -172,4 +182,4 @@ ttt 提供 `work-store` 功能時，`start`、`pickup` 和 `claims` 每天會替
 
 ## 安全
 
-執行設定、張貼交接留言或風險申報，以及變更標籤前，都會先請你確認。在自己的專案裡建立、修改、結束任務和留言不需確認，例外情況見[日常操作](#日常操作)。`release` 也不需確認，它只在上述條件成立時改一個狀態。權杖值不會顯示；`tokenEnv` 只接受環境變數名稱。對任務追蹤來源的寫入一律透過 ttt；其他外部指令只查詢 Git、追蹤來源、pi-straw-boss 或程式碼託管平台，例如 `pickup`、`claims` 和 `release` 會擷取任務的遠端分支。
+執行設定、張貼交接留言或風險申報，以及變更標籤前，都會先請你確認。在自己的專案裡建立、修改、結束任務和留言不需確認，例外情況見[日常操作](#日常操作)。`release` 也不需確認，它只在上述條件成立時改一個狀態。權杖值不會顯示；`tokenEnv` 和 `apiKeyEnv` 只接受環境變數名稱。對任務追蹤來源的寫入一律透過 ttt；其他外部指令只查詢 Git、追蹤來源、pi-straw-boss 或程式碼託管平台，例如 `pickup`、`claims` 和 `release` 會擷取任務的遠端分支。

@@ -47,11 +47,14 @@ const NICKNAME = [
 	/(?:^|[;；])\s*老闆\s*(?:[;；]|$)/,
 ];
 
+/** The agent's text a ticket action would post. */
+export const postedTexts = (params: TeamWorkParams): (string | undefined)[] => params.action === "handoff"
+	? [params.next, params.review, params.risk, ...(params.blockers ?? []), ...(params.tests ?? []).map(test => test.command)]
+	: params.action === "declare" ? [params.risk] : params.action === "close" ? [params.message] : [];
+
 /** Check the agent's text, not historical comments or ttt-generated metadata. `texts` is what an everyday action would post. */
 export async function checkTrackerComment(params: TeamWorkParams, env: NodeJS.ProcessEnv, currentName: () => Promise<string | undefined>, texts?: string[]): Promise<void> {
-	const fields = texts ?? (params.action === "handoff"
-		? [params.next, params.review, params.risk, ...(params.blockers ?? []), ...(params.tests ?? []).map(test => test.command)]
-		: params.action === "declare" ? [params.risk] : params.action === "close" ? [params.message] : []);
+	const fields = texts ?? postedTexts(params);
 	refuseSecrets(fields, env);
 	refuseBlocks(fields);
 	if (!fields.some(value => value && NICKNAME.some(rule => rule.test(value)))) return;

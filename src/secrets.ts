@@ -73,11 +73,20 @@ function ruleOf(text: string): string | undefined {
 	})?.name;
 }
 
-export function refuseSecrets(texts: readonly (string | undefined)[], env: NodeJS.ProcessEnv): void {
+/** The set variable among `names` whose value a text holds. For variables known to keep a key, whatever they are called. */
+export function heldKey(texts: readonly (string | undefined)[], env: NodeJS.ProcessEnv, names: readonly string[]): string | undefined {
+	return names.find((name) => {
+		const value = env[name]?.trim();
+		return Boolean(value) && texts.some((text) => text?.includes(value!));
+	});
+}
+
+/** `keyNames` are variables the workspace is configured to read a key from. */
+export function refuseSecrets(texts: readonly (string | undefined)[], env: NodeJS.ProcessEnv, keyNames: readonly string[] = []): void {
 	const held = Object.entries(env).flatMap(secretOf);
 	for (const text of texts) {
 		if (!text) continue;
-		const variable = held.find(([, value]) => text.includes(value))?.[0];
+		const variable = heldKey([text], env, keyNames) ?? held.find(([, value]) => text.includes(value))?.[0];
 		const rule = variable ? undefined : ruleOf(text);
 		if (!variable && !rule) continue;
 		throw new TeamWorkRefusal(

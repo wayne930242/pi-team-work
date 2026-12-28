@@ -9,7 +9,7 @@ export const FIELD_MAX = 64;
 export const PATH_MAX = 160;
 export const LINE_MAX = 200;
 
-export const SOURCES = ["github", "gitlab", "linear", "trello", "local"] as const;
+export const SOURCES = ["github", "gitlab", "linear", "trello", "itsaplan", "local"] as const;
 export type KnownSource = (typeof SOURCES)[number];
 
 const INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;

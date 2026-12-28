@@ -8,6 +8,7 @@
 import { record, text as nonempty } from "../around.ts";
 import type { WorkContext } from "../work-context.ts";
 import { commentIndex, describeIndex } from "../comments.ts";
+import { type KnownSource, knownSource } from "../sanitize.ts";
 import { describeHandoff, type Handoff, readTicket, type TicketInfo } from "../ticket.ts";
 import { type CameBack, describeBack } from "../sb.ts";
 import { type Capabilities, resultData, TeamWorkRefusal, type Ttt } from "../ttt.ts";
@@ -20,7 +21,7 @@ export interface StartParams {
 }
 
 export interface TodoSeed {
-	metadata: { ticket: string; ticketSource?: string };
+	metadata: { ticket: string; ticketSource?: KnownSource };
 	subject: string;
 	description: string;
 	anchor: string;
@@ -32,11 +33,11 @@ export const ANCHOR_PLACEHOLDER = "<replace: the command or observation that pro
 const DESCRIPTION_LIMIT = 1500;
 
 export function todoSeed(ticket: TicketInfo, handoff: Handoff | undefined, workspaceSource?: string, back?: CameBack): TodoSeed {
-	const source = ticket.ticketSource ?? workspaceSource;
+	const source = knownSource(ticket.ticketSource ?? workspaceSource);
 	const description = ticket.description.trim();
 	const scope = description.length > DESCRIPTION_LIMIT ? `${description.slice(0, DESCRIPTION_LIMIT)}…` : description;
 	return {
-		metadata: { ticket: ticket.id, ...(source && ["linear", "trello", "github", "gitlab", "local"].includes(source) ? { ticketSource: source } : {}) },
+		metadata: { ticket: ticket.id, ...(source ? { ticketSource: source } : {}) },
 		subject: `${ticket.id}: ${ticket.title}`,
 		description: [ticket.url, scope || "(the ticket has no description)", ...(back ? [describeBack(back)] : [])].filter(Boolean).join("\n\n"),
 		anchor: ANCHOR_PLACEHOLDER,

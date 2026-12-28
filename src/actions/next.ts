@@ -4,7 +4,7 @@ import { branchNames, each, fold, isAbort, oneLine, record, text } from "../arou
 import { remoteBranches } from "../branches.ts";
 import { parsePaths } from "../paths.ts";
 import { describeRow, holds, type Sb } from "../sb.ts";
-import { listingNames } from "../status.ts";
+import { listingNames, planScope } from "../status.ts";
 import { isPriority } from "../ticket.ts";
 import { dataOf, TeamWorkRefusal, type Ttt } from "../ttt.ts";
 import { scopeOf, statusNames } from "./claims.ts";
@@ -26,6 +26,8 @@ export interface NextWorkspace {
 interface Board extends NextWorkspace {
 	todo: string;
 	key: string;
+	/** Where a source id is unique; empty for a tracker whose ids are unique everywhere. */
+	instance: string;
 	names?: string[];
 	branches?: string[];
 	failed?: boolean;
@@ -70,14 +72,17 @@ async function boardOf(workspace: NextWorkspace, notes: Set<string>): Promise<Bo
 	const key = JSON.stringify([source, source === "local" ? workspace.top : fold(text(team) ?? "")]);
 	if (source === "trello") {
 		notes.add(`Trello: unassigned cards only (${repo(workspace)}).`);
-		return { ...workspace, key, todo };
+		return { ...workspace, key, instance: "", todo };
 	}
 	// list-fields implies config paths. Do not use the prompt's sticky fallback on a failed probe.
 	const run = await ttt.run(["config", "paths", "--json"]);
 	const paths = run.code === 0 ? parsePaths(run.stdout) : undefined;
 	const names = paths ? listingNames(paths, config.currentUser) : undefined;
 	if (!names) notes.add(`${repo(workspace)}: current user not known (ttt config${paths ? "" : " paths"}); incomplete.`);
-	return { ...workspace, key, todo, names };
+	if (source !== "itsaplan") return { ...workspace, key, instance: "", todo, names };
+	// Without its settings the workspace is kept apart: a ticket listed twice is better than one left out.
+	const plan = (paths && planScope(paths)) ?? { instance: ttt.cwd, project: "" };
+	return { ...workspace, key: JSON.stringify([source, plan.instance, fold(plan.project)]), instance: plan.instance, todo, names };
 }
 
 async function tier(board: Board, priorities: string, notes: Set<string>): Promise<Candidate[]> {
@@ -115,7 +120,7 @@ function compare(a: Candidate, b: Candidate): number {
 function merge(rows: Candidate[], boards: Board[]): Candidate[] {
 	const unique = new Map<string, Candidate>();
 	for (const t of rows) {
-		const board = t.boards[0]!, key = board.source !== "local" && t.sourceId ? `${board.source}:${t.sourceId}` : `${board.key}:${fold(t.id)}`, existing = unique.get(key);
+		const board = t.boards[0]!, key = board.source !== "local" && t.sourceId ? `${board.source}:${board.instance}:${t.sourceId}` : `${board.key}:${fold(t.id)}`, existing = unique.get(key);
 		if (!existing) {
 			t.boards = [board, ...boards.filter(b => b !== board && b.key === board.key)];
 			unique.set(key, t);

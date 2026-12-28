@@ -34,7 +34,7 @@ export async function list(ttt: Ttt, p: ListParams): Promise<ActionResult> {
 		return [flag, value];
 	};
 	if (/^(?:\*|all)$/i.test(p.assignee?.trim() ?? "")) {
-		throw new TeamWorkRefusal("list: assignee must be any (everyone), unassigned, or a login (Linear: email).");
+		throw new TeamWorkRefusal("list: assignee must be any (everyone), unassigned, or a login (Linear, It's a Plan: email).");
 	}
 	if (p.status?.split(",").some(value => /^(?:\*|all)$/i.test(value.trim()))) {
 		throw new TeamWorkRefusal("list status: omit status with query to search all, or give tracker status names separated by commas (GitHub: Open, Closed; Linear: e.g. Done).");

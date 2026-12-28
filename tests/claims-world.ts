@@ -196,7 +196,7 @@ export function world(options: WorldOptions = {}) {
 		if (failed) return failed;
 		switch (argv[0]) {
 			case "--version": return ok("team-toon-tack v4.2.1\n");
-			case "capabilities": return ok(capsToon({ ttt: "4.2.1", features: options.features ?? FEATURES, workspace: { source: options.source ?? "linear", capabilities: { priorities: true } } }));
+			case "capabilities": return ok(capsToon({ ttt: "4.2.1", features: options.features ?? FEATURES, ...(options.source === "itsaplan" ? { sources: ["itsaplan"] } : {}), workspace: { source: options.source ?? "linear", capabilities: { priorities: true } } }));
 			case "config":
 				if (argv[1] === "paths") return ok(JSON.stringify(Object.fromEntries(["project.toon", "config.toon", "local.toon", ".env", "cache.toon", "cycle.toon"].map((f) => [f === ".env" ? "env" : f.split(".")[0], join(ttt, f)]))));
 				return envelope("config show", { source: options.source ?? "linear", team: "mp", teams: ["mp"], currentUser: "me", statusSource: "remote", statusTransitions: { todo: ["Todo", "Ready"], in_progress: "In Progress", testing: "In Review", done: "Done" }, ...options.config });

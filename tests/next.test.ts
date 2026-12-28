@@ -526,3 +526,56 @@ test("next refuses ttt without list-fields before listing or asking git or sb", 
 	w.list([ticket(2)]);
 	assert.deepEqual(offered((await w.call()).text), ["MP-2"]);
 });
+
+/** A board whose folders are It's a Plan workspaces; `plans` gives each folder's API root and project. */
+function planBoard(plans: [string, string][], users: Record<string, unknown> = { me: { id: "u-1", email: "me@example.org" } }) {
+	const b = board({ source: "itsaplan" });
+	b.hooks.intercept = (_bin, args) => args[0] === "capabilities" ? Promise.resolve(ok(capsToon({ ttt: "4.4.0", sources: ["linear", "itsaplan"], workspace: { source: "itsaplan" }, features: [...FEATURES, "list-fields"] }))) : undefined;
+	for (const [i, [base_url, project]] of plans.entries()) {
+		writeFileSync(legacyPaths(join([b.cwd, b.other][i]!, ".ttt")).config, encode({ source: { type: "itsaplan", itsaplan: { base_url, project } }, users }));
+	}
+	const ids = async () => ((await b.call(10, [b.cwd, b.other])).details.tickets as { id: string; repo: string }[]).map((t) => [t.id, t.repo]);
+	return { ...b, ids };
+}
+const PLAN = "https://plan.example.org/api";
+
+test("next leaves another member's itsaplan ticket, though a name of the current user equals that member's email", async () => {
+	const b = planBoard([[PLAN, "acme.MP"]], { me: { id: "u-1", email: "me@example.org", displayName: "bob@example.org" } });
+	b.list([ticket(1, { assignees: ["bob@example.org"] }), ticket(2, { assignees: ["me@example.org"] })]);
+	const { details } = await b.call();
+	assert.deepEqual((details.tickets as { id: string }[]).map((t) => t.id), ["MP-2"]);
+});
+
+test("next keeps itsaplan tickets of two instances apart, and one ticket seen from two folders once", async () => {
+	const two = planBoard([[PLAN, "acme.MP"], ["https://plan.other.org/api", "acme.MP"]]);
+	for (const dir of [two.cwd, two.other]) two.list([ticket(1, { sourceId: "101" })], "urgent,high", dir);
+	assert.deepEqual((await two.ids()).sort(), [["MP-1", two.cwd], ["MP-1", two.other]].sort());
+
+	const same = planBoard([[PLAN, "acme.MP"], [PLAN, "acme.MP"]]);
+	for (const dir of [same.cwd, same.other]) same.list([ticket(1, { sourceId: "101" })], "urgent,high", dir);
+	assert.equal((await same.ids()).length, 1);
+});
+
+test("next keeps itsaplan folders of one checkout apart while their settings are not known", async () => {
+	const b = planBoard([[PLAN, "acme.MP"], ["https://plan.other.org/api", "acme.MP"]]);
+	runGit(join(b.cwd, ".."), ["init", "-q"]);
+	const inner = b.hooks.intercept!;
+	b.hooks.intercept = (bin, args, run) => {
+		if (args[0] === "config" && args[1] === "paths") return Promise.resolve(down);
+		return inner(bin, args, run);
+	};
+	for (const dir of [b.cwd, b.other]) b.list([ticket(1, { sourceId: "101" })], "urgent,high", dir);
+	assert.deepEqual((await b.ids()).sort(), [["MP-1", b.cwd], ["MP-1", b.other]].sort());
+});
+
+test("a branch for one itsaplan ticket does not hide the same id of another project", async () => {
+	for (const other of [["https://plan.other.org/api", "acme.MP"], [PLAN, "globex.MP"]] as [string, string][]) {
+		const b = planBoard([[PLAN, "acme.MP"], other]);
+		const inner = b.hooks.intercept!;
+		b.hooks.intercept = (bin, args, run) => bin === "git" && args.includes("ls-remote") && args.includes(b.other) ? Promise.resolve(ok("")) : inner(bin, args, run);
+		// Only the first folder's repository has a branch ci/mp-12-page.
+		b.list([ticket(12, { sourceId: "101" })], "urgent,high", b.cwd);
+		b.list([ticket(12, { sourceId: "202" })], "urgent,high", b.other);
+		assert.deepEqual(await b.ids(), [["MP-12", b.other]]);
+	}
+});

@@ -4,12 +4,12 @@ import { type JsonObject, StringEnum, validateToolArguments } from "@earendil-wo
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { record } from "./around.ts";
+import { SOURCES } from "./sanitize.ts";
 import { TeamWorkRefusal } from "./ttt.ts";
 
 export const TICKET_ACTIONS = ["start", "handoff", "declare", "pickup", "comments", "attachments", "release", "close"] as const;
 export const EVERYDAY_ACTIONS = ["create", "comment", "edit", "show", "list"] as const;
 export const PROJECT_ACTIONS = ["setup", "decline", "forget", "labels", "claims", "next"] as const;
-export const SOURCES = ["github", "gitlab", "linear", "trello", "local"] as const;
 export const LABEL_OPS = ["list", "create", "edit", "bind"] as const;
 export const BIND_ROLES = ["in-progress", "in-review", "canceled"] as const;
 
@@ -43,7 +43,7 @@ export const Params = Type.Object({
 	label: Type.Optional(Type.String({ description: "Names, comma-separated. edit replaces all; list needs all to match." })),
 	priority: Type.Optional(Type.Integer({ minimum: 0, maximum: 4, description: "1 urgent to 4 low, 0 none." })),
 	status: Type.Optional(Type.String({ description: "The tracker's own names (Linear Done, GitHub Closed). create: one. list: several, comma-separated; default every open one." })),
-	assignee: Type.Optional(Type.String({ description: "create: a ttt user key or none (default you). list: a login (Linear: email), any or unassigned." })),
+	assignee: Type.Optional(Type.String({ description: "create: a ttt user key or none (default you). list: a login (Linear, It's a Plan: email), any or unassigned." })),
 	parent: Type.Optional(Type.String({ description: "create: a ticket." })),
 	todo: Type.Optional(Type.Integer({ description: "create: your todo to link." })),
 	query: Type.Optional(Type.String({ description: "list: search text." })),
@@ -92,9 +92,13 @@ const Options = Type.Object({
 	source: Type.Optional(Type.Enum(SOURCES, { description: "setup: the tracker the user chose." })),
 	repo: Type.Optional(Type.String({ description: "setup: the GitHub owner/name or GitLab group/project; default: origin's." })),
 	host: Type.Optional(Type.String({ description: "setup: a GitHub or GitLab host other than github.com or gitlab.com." })),
-	user: Type.Optional(Type.String({ description: "setup: the user's login (forges; default the authenticated one), email (Linear), or name (local)." })),
+	user: Type.Optional(Type.String({ description: "setup: the user's login (forges; default the authenticated one), email (Linear), email or username (It's a Plan; default is the API key's user), or name (local)." })),
 	team: Type.Optional(Type.String({ description: "setup: the local board's key (MP), the Linear team, or the Trello board." })),
 	key: Type.Optional(Type.String({ description: "setup: a forge's ticket key (default the repo name upper-cased)." })),
+	project: Type.Optional(Type.String({ description: "setup with itsaplan: the project ref, <team>.<KEY> (e.g. acme.MKT)." })),
+	baseUrl: Type.Optional(Type.String({ description: "setup with itsaplan: the REST API root (e.g. https://plan.example.com/api)." })),
+	webUrl: Type.Optional(Type.String({ description: "setup with itsaplan: the web app URL for issue links, if different." })),
+	apiKeyEnv: Type.Optional(Type.String({ description: "setup with itsaplan: the NAME of the environment variable holding the API key (default ITSAPLAN_API_KEY), never the key." })),
 	labels: Type.Optional(
 		Type.Object(
 			{ inProgress: Type.Optional(SetupLabel), inReview: Type.Optional(SetupLabel), canceled: Type.Optional(SetupLabel) },
@@ -121,6 +125,8 @@ type ProjectOptions = Static<typeof Options>;
 /** Old sessions can finish a flat call. Never combine two sets of choices. */
 export function projectParams({ action, options, ...flat }: TeamWorkParams): TeamWorkParams {
 	const choices = Object.fromEntries(Object.entries(flat).filter(([key]) => !Object.hasOwn(Params.properties, key)));
+	// `project` is also start's field, so only an itsaplan setup means it as a choice.
+	if (action === "setup" && (options ?? flat).source === "itsaplan" && flat.project?.trim()) choices.project = flat.project;
 	if (options !== undefined && Object.keys(choices).length) throw new TeamWorkRefusal(`${action}: do not mix flat fields and options. Nothing ran.`);
 	const fields = (options === undefined ? choices : options) as JsonObject;
 	try {

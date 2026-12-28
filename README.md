@@ -2,7 +2,7 @@
 
 [繁體中文](README.zh-TW.md)
 
-pi-team-work gives [pi](https://pi.dev) a `team_work` tool for working with GitHub and GitLab issues, Linear, Trello, and local boards through [ttt (team-toon-tack)](https://github.com/wayne930242/team-toon-tack). It covers the everyday steps: create, find, comment on, edit and close tickets. A handoff comment on the ticket records the branch, commit, verification, and next step so another session can pick up the work from a clone.
+pi-team-work gives [pi](https://pi.dev) a `team_work` tool for working with GitHub and GitLab issues, Linear, Trello, It's a Plan, and local boards through [ttt (team-toon-tack)](https://github.com/wayne930242/team-toon-tack). It covers the everyday steps: create, find, comment on, edit and close tickets. A handoff comment on the ticket records the branch, commit, verification, and next step so another session can pick up the work from a clone.
 
 ## Install
 
@@ -14,6 +14,16 @@ pi install npm:pi-team-work
 Use ttt 3.21.0 or later for the setup described here. To create or use shared project settings for Linear or Trello, use ttt 3.21.1 or later.
 
 Run pi in the project checkout. Use `setup` to create a ttt workspace or finish personal setup for a team's shared `.ttt/project.toon`.
+
+### It's a Plan
+
+Use a ttt build that lists `itsaplan` under `sources` in `ttt capabilities --toon`.
+For a new workspace, call `team_work {"action":"setup","options":{"source":"itsaplan","baseUrl":"https://plan.example.com/api","project":"acme.MKT"}}`, using your instance's REST API root and project ref (`<team>.<KEY>`).
+Set `ITSAPLAN_API_KEY` in pi's environment, or use `apiKeyEnv` to name a different variable that already holds the key.
+You can also pass `webUrl` for issue links and `user` to select a project member by email or username.
+
+If the team already shared `.ttt/project.toon`, omit the source, API root, and project ref.
+Setup asks you to confirm the API root and project from that file before ttt sends the API key.
 
 ## Actions
 
@@ -173,4 +183,4 @@ With a ttt that lists `work-store`, `start`, `pickup` and `claims` run `ttt sync
 
 ## Safety
 
-Setup, handoff posts, risk declarations, and label changes require confirmation. Creating, commenting on, editing and closing tickets do not in your own project; see [Everyday steps](#everyday-steps) for the exceptions. Neither does `release`: it changes one status, under the conditions above. Token values are never shown: `tokenEnv` takes only an environment variable name. All tracker writes go through ttt; other external commands only query Git, the tracker, pi-straw-boss or the code host, including fetching the ticket's branches for `pickup`, `claims` and `release`.
+Setup, handoff posts, risk declarations, and label changes require confirmation. Creating, commenting on, editing and closing tickets do not in your own project; see [Everyday steps](#everyday-steps) for the exceptions. Neither does `release`: it changes one status, under the conditions above. Token values are never shown: `tokenEnv` and `apiKeyEnv` take only environment variable names. All tracker writes go through ttt; other external commands only query Git, the tracker, pi-straw-boss or the code host, including fetching the ticket's branches for `pickup`, `claims` and `release`.

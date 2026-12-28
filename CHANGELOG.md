@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Set up It's a Plan workspaces and personal config for shared It's a Plan projects with a ttt build that advertises `itsaplan`.
+  The status line shows the project ref, and `start` includes `ticketSource: "itsaplan"` in the todo seed.
+
+- ttt 宣告支援 `itsaplan` 時，可建立 It's a Plan 工作區，也可為團隊共用的專案完成個人設定。
+  狀態列會顯示專案識別碼，`start` 回傳的待辦資料會帶有 `ticketSource: "itsaplan"`。
+
 ## 0.11.0
 
 - `team_work` keeps everyday ticket operations in its description. Use `action: "help"` with an optional `topic` for the details.
