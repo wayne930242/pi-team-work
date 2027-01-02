@@ -165,7 +165,7 @@ The pool reads changes, including ticket closures, from the work store.
 
 ## Status and decisions
 
-Pi's footer and the agent prompt show the tracker and target, your account, tickets in progress, and label status where applicable. Without a workspace, the line shows the setup state or saved decision.
+Pi's footer and the agent prompt show the tracker and target, your account, and label status where applicable. Only the footer lists tickets in progress: they change often, and every change of the prompt makes the provider read the whole conversation again. Without a workspace, the line shows the setup state or saved decision.
 
 Tracking decisions are stored outside the repository in `~/.pi/agent/team-work/projects.json`, or in `team-work/projects.json` under `$PI_CODING_AGENT_DIR` if set.
 

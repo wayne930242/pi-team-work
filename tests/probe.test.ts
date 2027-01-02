@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { encode } from "@toon-format/toon";
 import { createTeamWork } from "../src/index.ts";
-import { SECTION } from "../src/prompt.ts";
+import { STATUS_KEY } from "../src/prompt.ts";
 import { fakeTtt, gitRepo, loadPi, type Rule, routingRunner } from "./helpers.ts";
 
 // ttt before 3.21 takes a write lease, loads .env, and prepares Linear OAuth
@@ -26,7 +26,7 @@ test("on ttt 3.20 the status line never runs `config paths`, only `--version`, a
 	const dir = legacyWorkspace();
 	const fake = fakeTtt([version("3.20.0"), { match: ["config", "paths"], stdout: "{}" }]);
 	const pi = loadPi(fake.env);
-	for (let turn = 0; turn < 3; turn++) assert.equal((await pi.beforeAgentStart({ cwd: dir })).sections[SECTION], "ttt: local board MP · you: weihung · in progress: none");
+	for (let turn = 0; turn < 3; turn++) assert.equal((await pi.beforeAgentStart({ cwd: dir })).status[STATUS_KEY], "ttt: local board MP · you: weihung · in progress: none");
 	assert.deepEqual(
 		fake.calls().map((c) => c.argv),
 		[["--version"]],

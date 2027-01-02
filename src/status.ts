@@ -209,10 +209,15 @@ export function workspaceTarget(w: WorkspaceStatus): string {
 
 /** Every value from .ttt or the record is encoded here (sanitize.ts), so none can read as an instruction. */
 export function statusLine(state: ProjectState): string {
-	return capLine(render(state));
+	return capLine(render(state, true));
 }
 
-function render(state: ProjectState): string {
+/** The line for the system prompt: without the tickets in progress. They change all day, and a changed system prompt makes the provider read the whole conversation again at full price. */
+export function promptLine(state: ProjectState): string {
+	return capLine(render(state, false));
+}
+
+function render(state: ProjectState, tickets: boolean): string {
 	switch (state.kind) {
 		case "undecided":
 			return "ttt: undecided";
@@ -232,7 +237,7 @@ function render(state: ProjectState): string {
 			else if (user) parts.push(`you: ${user}`);
 			const ids = w.inProgress;
 			const shown = ids.slice(0, 3).map((id) => safeId(id) ?? "?");
-			parts.push(ids.length === 0 ? "in progress: none" : `in progress: ${ids.length} (${[...shown, ...(ids.length > 3 ? ["…"] : [])].join(", ")})`);
+			if (tickets) parts.push(ids.length === 0 ? "in progress: none" : `in progress: ${ids.length} (${[...shown, ...(ids.length > 3 ? ["…"] : [])].join(", ")})`);
 			if (w.missingLabels && knownSource(w.source) && (w.source === "github" || w.source === "gitlab")) {
 				parts.push(w.missingLabels.length === 0 ? "labels ok" : `labels missing: ${w.missingLabels.join(", ")} (team_work action=labels)`);
 			}

@@ -1,7 +1,7 @@
 /**
  * The prompt hook. Before each run it puts one ttt status line into the
- * system prompt (a section, so pi patches it only when it changes) and the
- * footer. In an undecided project it adds, once per session, an instruction
+ * system prompt (a section, so pi patches it only when it changes) and, with
+ * the tickets in progress, into the footer. In an undecided project it adds, once per session, an instruction
  * for the agent to ask the user whether they want ticket tracking. It reads
  * local files and git, and writes nothing. Where a workspace's files are
  * comes from `ttt config paths --json`, run at most once per folder and
@@ -16,7 +16,7 @@ import { projectKey, readDecision } from "./decisions.ts";
 import type { PathsCache } from "./paths.ts";
 import { type Project, type Remote, resolveProject, sessionEnv } from "./project.ts";
 import { safeId, safePath } from "./sanitize.ts";
-import { type ProjectState, projectState, statusLine, type WorkspaceStatus, workspaceTarget } from "./status.ts";
+import { type ProjectState, projectState, promptLine, statusLine, type WorkspaceStatus, workspaceTarget } from "./status.ts";
 
 export const SECTION = "team_work";
 export const SETUP_MESSAGE = "team-work-setup";
@@ -106,9 +106,8 @@ export function registerPrompt(pi: ExtensionAPI, env: NodeJS.ProcessEnv, paths: 
 			event.systemPromptOptions.sections[SECTION] = "ttt: status unavailable (the decision record could not be read)";
 			return;
 		}
-		const line = statusLine(state);
-		event.systemPromptOptions.sections[SECTION] = line;
-		if (ctx.hasUI) ctx.ui.setStatus(STATUS_KEY, line);
+		event.systemPromptOptions.sections[SECTION] = promptLine(state);
+		if (ctx.hasUI) ctx.ui.setStatus(STATUS_KEY, statusLine(state));
 
 		const personal = state.kind === "workspace" && state.workspace.personalMissing === true && !declined(env, resolved.key);
 		if ((state.kind !== "undecided" && !personal) || !ctx.hasUI || event.messageType !== "user") return;

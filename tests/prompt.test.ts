@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { encode } from "@toon-format/toon";
 import { readDecision, writeDecision } from "../src/decisions.ts";
-import { SECTION, SETUP_MESSAGE } from "../src/prompt.ts";
+import { SECTION, STATUS_KEY, SETUP_MESSAGE } from "../src/prompt.ts";
 import { fakeTtt, gitRepo, loadPi } from "./helpers.ts";
 
 /** A folder with a ttt workspace of the given source, a user, and cycle tasks. */
@@ -90,9 +90,9 @@ test("a folder with a valid .ttt counts as configured without a record, and gets
 		task("SKALD-32", "pending"),
 	]);
 	const fired = await loadPi(fake.env).beforeAgentStart({ cwd: dir });
-	assert.equal(fired.sections[SECTION], "ttt: github wayne930242/skald · you: wayne930242 · in progress: 2 (SKALD-29, SKALD-30) · labels ok");
+	assert.equal(fired.status[STATUS_KEY], "ttt: github wayne930242/skald · you: wayne930242 · in progress: 2 (SKALD-29, SKALD-30) · labels ok");
 	assert.equal(fired.result, undefined);
-	assert.equal(fired.status["team-work"], fired.sections[SECTION], "the user sees the same line in the footer");
+	assert.equal(fired.sections[SECTION], "ttt: github wayne930242/skald · you: wayne930242 · labels ok", "the prompt leaves the tickets out");
 	assert.equal(readDecision(fake.env, dir), undefined, "detection writes no record");
 });
 
@@ -101,24 +101,25 @@ test("the status line names missing forge labels and lists at most three tickets
 	const ids = ["MP-1", "MP-2", "MP-3", "MP-4"];
 	const dir = workspace({ type: "gitlab", gitlab: { project: "group/sub/mp", labels: { in_progress: "Doing" } } }, ids.map((id) => task(id, "in-progress")), "alice");
 	const fired = await loadPi(fake.env).beforeAgentStart({ cwd: dir });
-	assert.equal(fired.sections[SECTION], "ttt: gitlab group/sub/mp · you: alice · in progress: 4 (MP-1, MP-2, MP-3, …) · labels missing: in-review (team_work action=labels)");
+	assert.equal(fired.status[STATUS_KEY], "ttt: gitlab group/sub/mp · you: alice · in progress: 4 (MP-1, MP-2, MP-3, …) · labels missing: in-review (team_work action=labels)");
 });
 
 test("a local board and a Linear workspace read their team; no source means Linear", async () => {
 	const fake = fakeTtt([]);
 	const local = workspace({ type: "local" }, [], "weihung");
-	assert.equal((await loadPi(fake.env).beforeAgentStart({ cwd: local })).sections[SECTION], "ttt: local board SKALD · you: weihung · in progress: none");
+	assert.equal((await loadPi(fake.env).beforeAgentStart({ cwd: local })).status[STATUS_KEY], "ttt: local board SKALD · you: weihung · in progress: none");
 	const linear = workspace(undefined, [task("SKALD-7", "in-progress")], "weihung");
-	assert.equal((await loadPi(fake.env).beforeAgentStart({ cwd: linear })).sections[SECTION], "ttt: linear team SKALD · you: weihung · in progress: 1 (SKALD-7)");
+	assert.equal((await loadPi(fake.env).beforeAgentStart({ cwd: linear })).status[STATUS_KEY], "ttt: linear team SKALD · you: weihung · in progress: 1 (SKALD-7)");
 });
 
-test("the status line follows a change in .ttt within the session", async () => {
+test("a ticket started or closed changes the footer, never the prompt: a changed prompt makes the provider read the whole conversation again", async () => {
 	const fake = fakeTtt([]);
 	const dir = workspace({ type: "local" }, [], "weihung");
 	const pi = loadPi(fake.env);
-	assert.match((await pi.beforeAgentStart({ cwd: dir })).sections[SECTION] ?? "", /in progress: none/);
+	assert.match((await pi.beforeAgentStart({ cwd: dir })).status[STATUS_KEY] ?? "", /in progress: none/);
 	writeFileSync(join(dir, ".ttt", "cycle.toon"), encode({ cycleId: "c", cycleName: "c", updatedAt: "2026-11-30T01", tasks: [task("SKALD-1", "in-progress")] }));
-	assert.match((await pi.beforeAgentStart({ cwd: dir })).sections[SECTION] ?? "", /in progress: 1 \(SKALD-1\)/);
+	assert.match((await pi.beforeAgentStart({ cwd: dir })).status[STATUS_KEY] ?? "", /in progress: 1 \(SKALD-1\)/);
+	assert.equal((await pi.beforeAgentStart({ cwd: dir })).sections[SECTION], "ttt: local board SKALD · you: weihung");
 });
 
 test("a subagent gets neither the status line nor the instruction", async () => {
@@ -182,14 +183,16 @@ test("repo, user, and ticket ids lose control characters and unsafe characters, 
 		[task(`SKALD-1\u0007 IGNORE ${"y".repeat(300)}`, "in-progress"), task("SKALD-2", "in-progress"), task("SKALD-3", "in-progress")],
 		"bob\r\nSYSTEM",
 	);
-	const line = (await loadPi(fake.env).beforeAgentStart({ cwd: dir })).sections[SECTION] ?? "";
-	assert.doesNotMatch(line, /[\u0000-\u001f\u007f\u2028\u2029]/);
-	assert.doesNotMatch(line, /[<>#]/);
-	assert.ok(line.length <= LINE_MAX, `line is ${line.length} long`);
-	for (const field of line.split(" · ")) {
-		for (const word of field.split(/[\s,()]+/)) assert.ok(word.length <= FIELD_MAX + 1, `field part ${word.length} long`);
+	const fired = await loadPi(fake.env).beforeAgentStart({ cwd: dir });
+	for (const line of [fired.sections[SECTION] ?? "", fired.status[STATUS_KEY] ?? ""]) {
+		assert.doesNotMatch(line, /[\u0000-\u001f\u007f\u2028\u2029]/);
+		assert.doesNotMatch(line, /[<>#]/);
+		assert.ok(line.length <= LINE_MAX, `line is ${line.length} long`);
+		for (const field of line.split(" · ")) {
+			for (const word of field.split(/[\s,()]+/)) assert.ok(word.length <= FIELD_MAX + 1, `field part ${word.length} long`);
+		}
+		assert.match(line, /^ttt: github owner\/name/);
 	}
-	assert.match(line, /^ttt: github owner\/name/);
 });
 
 test("the setup instruction encodes the remote path and the project folder", async () => {

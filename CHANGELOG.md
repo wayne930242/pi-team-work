@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.1
+
+- The tickets in progress are now shown only in pi's footer, no longer in the system prompt. Each time one was started or closed, the prompt changed and the provider read the whole conversation again at full price (365 times in three days on one computer). To see them, an agent calls `team_work` with `action: "list"`.
+
+- 進行中的任務現在只顯示在 pi 的頁尾，不再放進系統提示。以前每開始或結束一張，提示就跟著改變，模型服務便以全價重讀整段對話（一台電腦三天內 365 次）。代理要看時，用 `team_work` 的 `action: "list"`。
+
 ## 0.11.0
 
 - `team_work` keeps everyday ticket operations in its description. Use `action: "help"` with an optional `topic` for the details.
